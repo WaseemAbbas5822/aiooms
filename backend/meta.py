@@ -44,6 +44,12 @@ async def _customer_name(psid: str, token: str) -> str:
     return f"Facebook user {psid[-4:]}"
 
 
+def _attachment_text(msg: dict) -> str:
+    parts = [f"[{a.get('type', 'attachment')}] {(a.get('payload') or {}).get('url', '')}".strip()
+             for a in msg.get("attachments") or []]
+    return " ".join(parts) or "[attachment]"
+
+
 @router.post("/webhook/meta")
 async def receive(request: Request, db: Session = Depends(get_db)):
     raw = await request.body()
@@ -85,11 +91,21 @@ async def receive(request: Request, db: Session = Depends(get_db)):
                     channel="facebook",
                     page_id=page_id,
                     direction="in",
-                    text=msg.get("text") or "[attachment]",
+                    text=msg.get("text") or _attachment_text(msg),
                 )
             )
     db.commit()
     return {"status": "ok"}
+
+
+def check_page(page_id: str, token: str) -> None:
+    """Reject a Page ID / token pair that Facebook does not confirm."""
+    try:
+        r = httpx.get(f"{GRAPH}/me", params={"fields": "id", "access_token": token}, timeout=10)
+    except httpx.HTTPError:
+        raise HTTPException(status_code=502, detail="Could not reach Facebook")
+    if r.status_code != 200 or r.json().get("id") != page_id:
+        raise HTTPException(status_code=400, detail="Page ID and access token do not match")
 
 
 def send_facebook_reply(db: Session, page_id: str, psid: str, text: str) -> None:
