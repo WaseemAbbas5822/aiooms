@@ -12,10 +12,9 @@ import {
   listProducts,
   replyMessage,
   setOrderStatus,
+  setTracking,
   simulateMessage,
 } from "@/lib/api";
-
-const STATUSES = ["Pending", "Confirmed", "Dispatched", "Delivered", "Returned", "Cancelled"];
 
 const channelStyle: Record<string, string> = {
   shop: "bg-emerald-500/10 text-emerald-600",
@@ -33,6 +32,27 @@ const statusStyle: Record<string, string> = {
 };
 
 const avatarColors = ["from-indigo-500 to-violet-500", "from-sky-500 to-cyan-400", "from-emerald-500 to-teal-400", "from-rose-500 to-orange-400", "from-fuchsia-500 to-pink-400"];
+
+const QUICK_REPLIES = [
+  "Ji, available hai. COD bhi available hai.",
+  "Kitne piece chahiye? Apna address aur phone number bhej dein.",
+  "Aapka order confirm kar diya hai. Shukriya!",
+  "Aapka order dispatch ho gaya hai, tracking number jald share karta hoon.",
+];
+
+function printSlip(o: Order) {
+  const esc = (t: string | number) => String(t).replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
+  const w = window.open("", "_blank", "width=480,height=640");
+  if (!w) return;
+  w.document.write(`<title>Order #${o.id}</title><body style="font-family:sans-serif;padding:24px">
+    <h2>Order #${o.id}</h2>
+    <p><b>${esc(o.customer_name)}</b><br>${esc(o.customer_contact || "-")}<br>${esc(o.address || "No address")}</p>
+    <p>${esc(o.product_title)} (${esc(o.variant_label)}) &times; ${esc(o.quantity)}</p>
+    <h3>Cash to collect: PKR ${esc(o.total)}</h3>
+    ${o.courier || o.tracking_number ? `<p>${esc(o.courier)} ${esc(o.tracking_number)}</p>` : ""}</body>`);
+  w.document.close();
+  w.print();
+}
 
 type Thread = { key: string; name: string; channel: string; msgs: InboxMessage[]; last: InboxMessage };
 
@@ -57,6 +77,10 @@ export default function InboxPage() {
   const [orderFor, setOrderFor] = useState<number | null>(null);
   const [variantId, setVariantId] = useState(0);
   const [qty, setQty] = useState(1);
+  const [productId, setProductId] = useState(0);
+  const [phone, setPhone] = useState("");
+  const [address, setAddress] = useState("");
+  const [onlyUnanswered, setOnlyUnanswered] = useState(false);
   const [showDemo, setShowDemo] = useState(false);
   const [sim, setSim] = useState({ customer_name: "", channel: "facebook", text: "", product_id: 0 });
   const boxRef = useRef<HTMLDivElement>(null);
@@ -104,7 +128,7 @@ export default function InboxPage() {
   const threads = useMemo(() => {
     const map = new Map<string, Thread>();
     [...messages].sort((a, b) => a.id - b.id).forEach((m) => {
-      const key = `${m.channel}|${m.customer_name}`;
+      const key = `${m.channel}|${m.thread}`;
       let t = map.get(key);
       if (!t) {
         t = { key, name: m.customer_name, channel: m.channel, msgs: [], last: m };
@@ -123,7 +147,11 @@ export default function InboxPage() {
   }, [threads, selectedKey]);
 
   const current = threads.find((t) => t.key === selectedKey) ?? null;
-  const shownThreads = threads.filter((t) => t.name.toLowerCase().includes(search.toLowerCase()));
+  const shownThreads = threads.filter(
+    (t) => t.name.toLowerCase().includes(search.toLowerCase()) && (!onlyUnanswered || t.last.direction === "in")
+  );
+  const unanswered = threads.filter((t) => t.last.direction === "in").length;
+  const orderProduct = products.find((p) => p.id === productId);
   const lastIncoming = current ? [...current.msgs].reverse().find((m) => m.direction === "in") : undefined;
 
   useEffect(() => {
@@ -171,6 +199,9 @@ export default function InboxPage() {
         <div className="flex gap-2">
           <button className={tabBtn(tab === "chats")} onClick={() => setTab("chats")}>💬 Chats ({threads.length})</button>
           <button className={tabBtn(tab === "orders")} onClick={() => setTab("orders")}>🧾 Orders ({orders.length})</button>
+          <button className={tabBtn(onlyUnanswered)} onClick={() => { setTab("chats"); setOnlyUnanswered(!onlyUnanswered); }}>
+            🔔 Needs reply ({unanswered})
+          </button>
         </div>
         <button
           className="rounded-full border-indigo-300 bg-indigo-50 px-4 py-2 text-sm text-indigo-700 hover:bg-indigo-100 hover:text-indigo-800 hover:shadow-none"
@@ -236,7 +267,7 @@ export default function InboxPage() {
                   <Avatar name={t.name} />
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center justify-between gap-2">
-                      <p className="truncate font-bold">{t.name}</p>
+                      <p className="truncate font-bold">{t.last.direction === "in" && <span className="mr-1.5 inline-block h-2.5 w-2.5 rounded-full bg-rose-500" title="Needs reply" />}{t.name}</p>
                       <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold capitalize ${channelStyle[t.channel] ?? "bg-slate-100 text-slate-600"}`}>{t.channel}</span>
                     </div>
                     <p className="truncate text-sm text-slate-500">
@@ -286,23 +317,37 @@ export default function InboxPage() {
                           }`}>
                             {m.text}
                           </div>
-                          {!out && m.product && (
+                          {!out && (
                             <button
                               className="mt-1 rounded-full bg-emerald-100 px-3 py-1 text-xs text-emerald-700 hover:bg-emerald-200 hover:text-emerald-800 hover:shadow-none"
                               onClick={() => {
+                                const pid = m.product?.id ?? products[0]?.id ?? 0;
                                 setOrderFor(orderFor === m.id ? null : m.id);
-                                setVariantId(m.product!.variants[0]?.id ?? 0);
+                                setProductId(pid);
+                                setVariantId(products.find((p) => p.id === pid)?.variants[0]?.id ?? 0);
                                 setQty(1);
+                                setPhone(m.customer_contact);
+                                setAddress("");
                               }}
                             >
                               🧾 Make order
                             </button>
                           )}
-                          {orderFor === m.id && m.product && (
+                          {orderFor === m.id && (
                             <div className="mt-2 flex flex-wrap gap-2 rounded-2xl border border-emerald-200 bg-emerald-50 p-3">
+                              <select className={`${field} w-full`} value={productId}
+                                onChange={(e) => {
+                                  const pid = Number(e.target.value);
+                                  setProductId(pid);
+                                  setVariantId(products.find((p) => p.id === pid)?.variants[0]?.id ?? 0);
+                                }}>
+                                {products.map((p) => (
+                                  <option key={p.id} value={p.id}>{p.title}</option>
+                                ))}
+                              </select>
                               <select className={`${field} min-w-0 flex-1`} value={variantId}
                                 onChange={(e) => setVariantId(Number(e.target.value))}>
-                                {m.product.variants.map((v) => (
+                                {(orderProduct?.variants ?? []).map((v) => (
                                   <option key={v.id} value={v.id}>
                                     {v.size || "-"} / {v.colour || "-"} ({v.stock} in stock)
                                   </option>
@@ -310,10 +355,14 @@ export default function InboxPage() {
                               </select>
                               <input className={`${field} w-20`} type="number" min={1} value={qty}
                                 onChange={(e) => setQty(Number(e.target.value))} />
-                              <button className="rounded-xl bg-emerald-600 px-4 text-sm hover:bg-emerald-700"
+                              <input className={`${field} min-w-0 flex-1`} placeholder="Customer phone" value={phone}
+                                onChange={(e) => setPhone(e.target.value)} />
+                              <input className={`${field} w-full`} placeholder="Delivery address" value={address}
+                                onChange={(e) => setAddress(e.target.value)} />
+                              <button className="rounded-xl bg-emerald-600 px-4 text-sm hover:bg-emerald-700" disabled={!variantId}
                                 onClick={() =>
                                   act(async () => {
-                                    await createOrder({ message_id: m.id, variant_id: variantId, quantity: qty });
+                                    await createOrder({ message_id: m.id, variant_id: variantId, quantity: qty, phone, address });
                                     setOrderFor(null);
                                   })
                                 }>
@@ -327,7 +376,22 @@ export default function InboxPage() {
                   })}
                 </div>
 
-                <div className="flex gap-2 border-t border-slate-200 bg-white p-3">
+                <div className="flex gap-2 overflow-x-auto border-t border-slate-200 bg-white px-3 pt-2">
+                  {[
+                    ...(lastIncoming?.product
+                      ? [`${lastIncoming.product.title}: PKR ${products.find((p) => p.id === lastIncoming.product!.id)?.price ?? ""}. ${
+                          lastIncoming.product.variants.filter((v) => v.stock > 0).map((v) => `${v.size || "-"}/${v.colour || "-"}`).join(", ") || "Out of stock"
+                        } available. COD available.`]
+                      : []),
+                    ...QUICK_REPLIES,
+                  ].map((t) => (
+                    <button key={t} type="button" onClick={() => setDraft(t)}
+                      className="shrink-0 rounded-full bg-slate-100 px-3 py-1 text-xs font-normal text-slate-600 hover:bg-slate-200 hover:shadow-none">
+                      {t.length > 34 ? t.slice(0, 34) + "…" : t}
+                    </button>
+                  ))}
+                </div>
+                <div className="flex gap-2 bg-white p-3">
                   <input
                     className={`${field} min-w-0 flex-1 rounded-full`}
                     placeholder={lastIncoming ? `Reply to ${current.name}...` : "No customer message to reply to"}
@@ -363,11 +427,24 @@ export default function InboxPage() {
                   <span className={`shrink-0 rounded-full px-2.5 py-1 text-xs font-bold ${statusStyle[o.status] ?? "bg-slate-100 text-slate-600"}`}>{o.status}</span>
                 </div>
                 <p className="mt-2 text-sm text-slate-600">{o.variant_label} × {o.quantity}</p>
+                {(o.customer_contact || o.address) && (
+                  <p className="mt-1 text-xs text-slate-500">📞 {o.customer_contact || "-"} · 📍 {o.address || "no address"}</p>
+                )}
+                {["Dispatched", "Delivered"].includes(o.status) && (
+                  <div className="mt-2 flex gap-2">
+                    <input className={`${field} w-24 py-1.5`} placeholder="Courier" defaultValue={o.courier}
+                      onBlur={(e) => e.target.value !== o.courier && act(() => setTracking(o.id, e.target.value, o.tracking_number))} />
+                    <input className={`${field} min-w-0 flex-1 py-1.5`} placeholder="Tracking number" defaultValue={o.tracking_number}
+                      onBlur={(e) => e.target.value !== o.tracking_number && act(() => setTracking(o.id, o.courier, e.target.value))} />
+                  </div>
+                )}
+                <button className="mt-2 rounded-lg bg-slate-100 px-3 py-1 text-xs font-normal text-slate-600 hover:bg-slate-200 hover:shadow-none"
+                  onClick={() => printSlip(o)}>🖨 Print slip</button>
                 <div className="mt-3 flex items-center justify-between gap-2">
                   <p className="text-lg font-extrabold text-indigo-600">PKR {o.total}</p>
                   <select className={`${field} py-1.5`} value={o.status}
                     onChange={(e) => act(() => setOrderStatus(o.id, e.target.value))}>
-                    {STATUSES.map((s) => (
+                    {[o.status, ...o.next_statuses].map((s) => (
                       <option key={s} value={s}>{s}</option>
                     ))}
                   </select>
