@@ -26,6 +26,44 @@ function ShopView() {
   const [status, setStatus] = useState("");
   const [ok, setOk] = useState(false);
   const [q, setQ] = useState("");
+  const [chat, setChat] = useState<{ direction: string; text: string }[]>([]);
+  const [chatOpen, setChatOpen] = useState(false);
+  const [followUp, setFollowUp] = useState("");
+
+  // A random id kept in this browser lets the customer read the seller's replies later.
+  function chatToken() {
+    let t = localStorage.getItem("chat_token");
+    if (!t) {
+      t = crypto.randomUUID();
+      localStorage.setItem("chat_token", t);
+    }
+    return t;
+  }
+
+  useEffect(() => {
+    const load = () =>
+      apiFetch(`${API_URL}/shops/${slug}/chat/${chatToken()}`)
+        .then((r) => (r.ok ? r.json() : []))
+        .then(setChat)
+        .catch(() => {});
+    load();
+    const t = setInterval(load, 5000);
+    return () => clearInterval(t);
+  }, [slug]);
+
+  async function sendFollowUp() {
+    const t = followUp.trim();
+    if (!t) return;
+    const res = await apiFetch(`${API_URL}/shops/${slug}/messages`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ customer_name: localStorage.getItem("chat_name") || "Customer", text: t, chat_token: chatToken() }),
+    });
+    if (res.ok) {
+      setFollowUp("");
+      setChat([...chat, { direction: "in", text: t }]);
+    }
+  }
 
   useEffect(() => {
     apiFetch(`${API_URL}/shops/${slug}`)
@@ -56,16 +94,18 @@ function ShopView() {
         customer_contact: contact,
         text,
         product_id: productId,
+        chat_token: chatToken(),
       }),
     });
     if (res.ok) {
+      localStorage.setItem("chat_name", name);
       setOk(true);
-      setStatus("Message sent. The seller will reply soon.");
+      setStatus("Message sent. The seller will reply soon. Open \"My chat\" to see their reply.");
       setText("");
       setOpenId(null);
     } else {
       setOk(false);
-      setStatus("Could not send the message. Please try again.");
+      setStatus(res.status === 429 ? "Too many messages. Please wait a minute." : "Could not send the message. Please try again.");
     }
   }
 
@@ -191,6 +231,32 @@ function ShopView() {
               value={text} onChange={(e) => setText(e.target.value)} required />
             <button className="w-full rounded-xl py-3">Send message</button>
           </form>
+        </div>
+      )}
+
+      {chat.length > 0 && (
+        <div className="fixed bottom-6 right-4 z-40 w-[calc(100%-2rem)] max-w-sm">
+          {chatOpen && (
+            <div className="mb-2 overflow-hidden rounded-2xl bg-white shadow-2xl">
+              <div className="max-h-72 space-y-2 overflow-y-auto bg-slate-50 p-3">
+                {chat.map((m, i) => (
+                  <div key={i} className={`flex ${m.direction === "in" ? "justify-end" : "justify-start"}`}>
+                    <p className={`max-w-[80%] rounded-2xl px-3 py-2 text-sm ${m.direction === "in" ? "bg-indigo-600 text-white" : "bg-white text-slate-800 shadow-sm"}`}>
+                      {m.text}
+                    </p>
+                  </div>
+                ))}
+              </div>
+              <div className="flex gap-2 border-t p-2">
+                <input className={`${field} min-w-0 flex-1`} placeholder="Write a message..." value={followUp}
+                  onChange={(e) => setFollowUp(e.target.value)} onKeyDown={(e) => e.key === "Enter" && sendFollowUp()} />
+                <button className="rounded-xl px-4 text-sm" onClick={sendFollowUp}>Send</button>
+              </div>
+            </div>
+          )}
+          <button className="ml-auto block rounded-full px-5 py-3 text-sm shadow-xl" onClick={() => setChatOpen(!chatOpen)}>
+            💬 My chat{chat[chat.length - 1].direction === "out" ? " (new reply)" : ""}
+          </button>
         </div>
       )}
 

@@ -1,4 +1,4 @@
-﻿from datetime import datetime, timezone
+from datetime import datetime, timezone
 
 from sqlalchemy import Boolean, Column, DateTime, Float, ForeignKey, Integer, String
 from sqlalchemy.orm import relationship
@@ -61,6 +61,7 @@ class Message(Base):
     direction = Column(String, default="in")  # in = customer, out = vendor
     text = Column(String, nullable=False)
     page_id = Column(String, nullable=True)  # Facebook page the message came through
+    chat_token = Column(String, nullable=True, index=True)  # random id a shop-page browser keeps, so it can read replies
     created_at = Column(DateTime(timezone=True), default=utcnow)
 
     product = relationship("Product")
@@ -73,6 +74,10 @@ class Order(Base):
     vendor_id = Column(Integer, ForeignKey("vendors.id"), nullable=False, index=True)
     message_id = Column(Integer, ForeignKey("messages.id"), nullable=True)
     variant_id = Column(Integer, nullable=True)
+    product_id = Column(Integer, nullable=True)
+    address = Column(String, default="")
+    courier = Column(String, default="")
+    tracking_number = Column(String, default="")
     customer_name = Column(String, nullable=False)
     customer_contact = Column(String, default="")
     product_title = Column(String, nullable=False)

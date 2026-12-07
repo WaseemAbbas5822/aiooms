@@ -1,5 +1,10 @@
+import csv
+import io
 import os
 import re
+import secrets
+import time
+from pathlib import Path
 from datetime import datetime, timedelta, timezone
 from typing import List, Optional
 
@@ -9,8 +14,9 @@ load_dotenv()
 
 import bcrypt
 import jwt
-from fastapi import Depends, FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
 from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
 from pydantic import BaseModel, EmailStr, Field
 from sqlalchemy.orm import Session
@@ -23,11 +29,52 @@ from database import engine, get_db
 
 models.Base.metadata.create_all(bind=engine)
 
-SECRET_KEY = os.getenv("SECRET_KEY", "dev-secret-change-me-dev-secret-32bytes")
+
+def add_missing_columns():
+    """create_all never alters old tables, so add columns introduced later (SQLite)."""
+    new = [("messages", "chat_token", "VARCHAR"), ("orders", "address", "VARCHAR DEFAULT ''"),
+           ("orders", "product_id", "INTEGER"), ("orders", "courier", "VARCHAR DEFAULT ''"),
+           ("orders", "tracking_number", "VARCHAR DEFAULT ''")]
+    with engine.begin() as c:
+        for table, col, ddl in new:
+            have = {r[1] for r in c.exec_driver_sql(f"PRAGMA table_info({table})")}
+            if col not in have:
+                c.exec_driver_sql(f"ALTER TABLE {table} ADD COLUMN {col} {ddl}")
+        c.exec_driver_sql(
+            "UPDATE orders SET product_id=(SELECT product_id FROM variants WHERE variants.id=orders.variant_id)"
+            " WHERE product_id IS NULL"
+        )
+
+
+add_missing_columns()
+
+
+def load_secret_key() -> str:
+    """SECRET_KEY from the environment, else a random key kept in backend/.secret_key."""
+    if os.getenv("SECRET_KEY"):
+        return os.environ["SECRET_KEY"]
+    f = Path(__file__).parent / ".secret_key"
+    if not f.exists():
+        f.write_text(secrets.token_urlsafe(48))
+    return f.read_text().strip()
+
+
+SECRET_KEY = load_secret_key()
+UPLOAD_DIR = Path(__file__).parent / "uploads"
+UPLOAD_DIR.mkdir(exist_ok=True)
 ALGORITHM = "HS256"
 TOKEN_HOURS = 24
 
 ORDER_STATUSES = ["Pending", "Confirmed", "Dispatched", "Delivered", "Returned", "Cancelled"]
+# Allowed next statuses. Returned and Cancelled are final (stock is restored once).
+TRANSITIONS = {
+    "Pending": ["Confirmed", "Cancelled"],
+    "Confirmed": ["Dispatched", "Cancelled"],
+    "Dispatched": ["Delivered", "Returned"],
+    "Delivered": ["Returned"],
+    "Returned": [],
+    "Cancelled": [],
+}
 CHANNELS = ["shop", "facebook", "instagram"]
 
 oauth2 = OAuth2PasswordBearer(tokenUrl="/auth/login")
@@ -41,17 +88,19 @@ app.add_middleware(
     allow_headers=["*"],
 )
 app.include_router(meta.router)
+app.mount("/uploads", StaticFiles(directory=UPLOAD_DIR), name="uploads")
 
 
 # ---------- Schemas ----------
 class RegisterIn(BaseModel):
     name: str = Field(min_length=1)
     email: EmailStr
-    password: str = Field(min_length=6, max_length=72)
+    password: str = Field(min_length=8, max_length=72)
     shop_name: str = Field(min_length=1)
 
 
 class VariantIn(BaseModel):
+    id: Optional[int] = None  # set when editing, so existing variants (and their orders) keep their id
     size: str = ""
     colour: str = ""
     stock: int = Field(default=0, ge=0)
@@ -63,7 +112,7 @@ class ProductIn(BaseModel):
     price: float = Field(ge=0)
     image_url: str = ""
     low_stock_level: int = Field(default=5, ge=0)
-    variants: List[VariantIn] = []
+    variants: List[VariantIn] = Field(min_length=1)  # an order needs a variant to take stock from
 
 
 class CustomerMessageIn(BaseModel):
@@ -71,6 +120,7 @@ class CustomerMessageIn(BaseModel):
     customer_contact: str = Field(default="", max_length=100)
     text: str = Field(min_length=1, max_length=1000)
     product_id: Optional[int] = None
+    chat_token: Optional[str] = Field(default=None, max_length=64)
 
 
 class ReplyIn(BaseModel):
@@ -88,10 +138,27 @@ class OrderIn(BaseModel):
     message_id: int
     variant_id: int
     quantity: int = Field(ge=1)
+    phone: str = Field(default="", max_length=100)
+    address: str = Field(default="", max_length=300)
 
 
 class StatusIn(BaseModel):
     status: str
+
+
+class TrackingIn(BaseModel):
+    courier: str = Field(default="", max_length=100)
+    tracking_number: str = Field(default="", max_length=100)
+
+
+class ProfileIn(BaseModel):
+    name: str = Field(min_length=1, max_length=100)
+    shop_name: str = Field(min_length=1, max_length=100)
+
+
+class PasswordIn(BaseModel):
+    current: str
+    new: str = Field(min_length=8, max_length=72)
 
 
 class ConnectIn(BaseModel):
@@ -183,6 +250,7 @@ def message_out(m: models.Message) -> dict:
         "customer_contact": m.customer_contact,
         "channel": m.channel,
         "direction": m.direction,
+        "thread": m.chat_token or m.customer_contact or m.customer_name,  # one chat per customer
         "text": m.text,
         "created_at": m.created_at.isoformat() if m.created_at else None,
         "product": product,
@@ -194,6 +262,10 @@ def order_out(o: models.Order) -> dict:
         "id": o.id,
         "customer_name": o.customer_name,
         "customer_contact": o.customer_contact,
+        "address": o.address or "",
+        "courier": o.courier or "",
+        "tracking_number": o.tracking_number or "",
+        "next_statuses": TRANSITIONS.get(o.status, []),
         "product_title": o.product_title,
         "variant_label": o.variant_label,
         "quantity": o.quantity,
@@ -259,6 +331,31 @@ def me(vendor: models.Vendor = Depends(current_vendor)):
     }
 
 
+@app.patch("/auth/me")
+def update_profile(
+    data: ProfileIn,
+    vendor: models.Vendor = Depends(current_vendor),
+    db: Session = Depends(get_db),
+):
+    # the shop link (slug) stays the same so links already shared keep working
+    vendor.name, vendor.shop_name = data.name, data.shop_name
+    db.commit()
+    return {"name": vendor.name, "shop_name": vendor.shop_name}
+
+
+@app.post("/auth/password")
+def change_password(
+    data: PasswordIn,
+    vendor: models.Vendor = Depends(current_vendor),
+    db: Session = Depends(get_db),
+):
+    if not verify_password(data.current, vendor.password_hash):
+        raise HTTPException(status_code=400, detail="Current password is wrong")
+    vendor.password_hash = hash_password(data.new)
+    db.commit()
+    return {"status": "changed"}
+
+
 # ---------- Routes: products and variants (Feature 2) ----------
 @app.get("/products")
 def list_products(
@@ -281,12 +378,42 @@ def create_product(
         price=data.price,
         image_url=data.image_url,
         low_stock_level=data.low_stock_level,
-        variants=[models.Variant(**v.model_dump()) for v in data.variants],
+        variants=[models.Variant(**v.model_dump(exclude={"id"})) for v in data.variants],
     )
     db.add(p)
     db.commit()
     db.refresh(p)
     return product_out(p)
+
+
+@app.post("/products/import", status_code=201)
+async def import_products(
+    file: UploadFile,
+    vendor: models.Vendor = Depends(current_vendor),
+    db: Session = Depends(get_db),
+):
+    """CSV columns: title, price, size, colour, stock. One row per size/colour; same title = same product."""
+    raw = (await file.read(1_000_001)).decode("utf-8-sig", errors="replace")
+    if len(raw) > 1_000_000:
+        raise HTTPException(status_code=400, detail="CSV must be under 1 MB")
+    groups: dict = {}
+    for r in list(csv.DictReader(io.StringIO(raw)))[:500]:
+        title = (r.get("title") or "").strip()
+        if not title:
+            continue
+        try:
+            price, stock = float(r.get("price") or 0), int(r.get("stock") or 0)
+        except ValueError:
+            raise HTTPException(status_code=400, detail=f"Price and stock must be numbers (product '{title}')")
+        g = groups.setdefault(title, {"price": max(price, 0), "variants": []})
+        g["variants"].append(models.Variant(
+            size=(r.get("size") or "").strip(), colour=(r.get("colour") or "").strip(), stock=max(stock, 0)))
+    if not groups:
+        raise HTTPException(status_code=400, detail="No products found. Columns: title, price, size, colour, stock")
+    for title, g in groups.items():
+        db.add(models.Product(vendor_id=vendor.id, title=title, price=g["price"], variants=g["variants"]))
+    db.commit()
+    return {"imported": len(groups)}
 
 
 @app.put("/products/{product_id}")
@@ -302,7 +429,13 @@ def update_product(
     p.price = data.price
     p.image_url = data.image_url
     p.low_stock_level = data.low_stock_level
-    p.variants = [models.Variant(**v.model_dump()) for v in data.variants]
+    old = {v.id: v for v in p.variants}
+    new = []
+    for v in data.variants:
+        row = old.get(v.id) or models.Variant()
+        row.size, row.colour, row.stock = v.size, v.colour, v.stock
+        new.append(row)
+    p.variants = new
     db.commit()
     db.refresh(p)
     return product_out(p)
@@ -320,6 +453,19 @@ def delete_product(
 
 
 # ---------- Routes: public shop (Feature 3) ----------
+_hits: dict = {}
+
+
+def rate_limit(request: Request, limit: int = 10, window: int = 60):
+    """shortcut: in-memory per-IP counter, resets on restart and is per process; use Redis if scaled out."""
+    ip = request.headers.get("x-forwarded-for", request.client.host if request.client else "?")
+    ip = ip.split(",")[0].strip()
+    now = time.time()
+    recent = [t for t in _hits.get(ip, []) if now - t < window]
+    if len(recent) >= limit:
+        raise HTTPException(status_code=429, detail="Too many messages. Please wait a minute.")
+    _hits[ip] = recent + [now]
+
 @app.get("/shops/{slug}")
 def public_shop(slug: str, db: Session = Depends(get_db)):
     vendor = db.query(models.Vendor).filter_by(shop_slug=slug).first()
@@ -349,8 +495,12 @@ def public_shop(slug: str, db: Session = Depends(get_db)):
 
 @app.post("/shops/{slug}/messages", status_code=201)
 def customer_message(
-    slug: str, data: CustomerMessageIn, db: Session = Depends(get_db)
+    slug: str,
+    data: CustomerMessageIn,
+    request: Request,
+    db: Session = Depends(get_db),
 ):
+    rate_limit(request)
     vendor = db.query(models.Vendor).filter_by(shop_slug=slug).first()
     if vendor is None or vendor.is_active is False:
         raise HTTPException(status_code=404, detail="Shop not found")
@@ -366,10 +516,27 @@ def customer_message(
         text=data.text,
         channel="shop",
         direction="in",
+        chat_token=data.chat_token,
     )
     db.add(msg)
     db.commit()
     return {"status": "sent"}
+
+
+@app.get("/shops/{slug}/chat/{token}")
+def customer_chat(slug: str, token: str, db: Session = Depends(get_db)):
+    """A shop customer reads their own conversation; the random token is the only key."""
+    vendor = db.query(models.Vendor).filter_by(shop_slug=slug).first()
+    if vendor is None or vendor.is_active is False or len(token) < 16:
+        raise HTTPException(status_code=404, detail="Shop not found")
+    rows = (
+        db.query(models.Message)
+        .filter_by(vendor_id=vendor.id, chat_token=token)
+        .order_by(models.Message.id)
+        .all()
+    )
+    return [{"direction": m.direction, "text": m.text,
+             "created_at": m.created_at.isoformat() if m.created_at else None} for m in rows]
 
 
 # ---------- Routes: inbox and orders (Feature 4) ----------
@@ -380,7 +547,8 @@ def list_messages(
     items = (
         db.query(models.Message)
         .filter_by(vendor_id=vendor.id)
-        .order_by(models.Message.created_at.desc())
+        .order_by(models.Message.id.desc())
+        .limit(500)  # shortcut: newest 500 only, add paging when a shop outgrows it
         .all()
     )
     return [message_out(m) for m in items]
@@ -429,6 +597,7 @@ def reply_message(
         customer_contact=src.customer_contact,
         channel=src.channel,
         page_id=src.page_id,
+        chat_token=src.chat_token,
         direction="out",
         text=data.text,
     )
@@ -445,7 +614,8 @@ def list_orders(
     items = (
         db.query(models.Order)
         .filter_by(vendor_id=vendor.id)
-        .order_by(models.Order.created_at.desc())
+        .order_by(models.Order.id.desc())
+        .limit(300)
         .all()
     )
     return [order_out(o) for o in items]
@@ -471,7 +641,9 @@ def create_order(
         message_id=msg.id,
         variant_id=variant.id,
         customer_name=msg.customer_name,
-        customer_contact=msg.customer_contact,
+        customer_contact=data.phone or msg.customer_contact,
+        address=data.address,
+        product_id=variant.product_id,
         product_title=variant.product.title,
         variant_label=f"{variant.size or '-'} / {variant.colour or '-'}",
         quantity=data.quantity,
@@ -496,9 +668,11 @@ def update_order_status(
     order = db.get(models.Order, order_id)
     if order is None or order.vendor_id != vendor.id:
         raise HTTPException(status_code=404, detail="Order not found")
-    if order.stock_restored and data.status not in ("Returned", "Cancelled"):
+    if data.status == order.status:
+        return order_out(order)
+    if data.status not in TRANSITIONS.get(order.status, []):
         raise HTTPException(
-            status_code=400, detail="Cancelled/returned orders cannot be reopened"
+            status_code=400, detail=f"A {order.status} order cannot become {data.status}"
         )
     if data.status in ("Returned", "Cancelled") and not order.stock_restored:
         variant = db.get(models.Variant, order.variant_id) if order.variant_id else None
@@ -508,6 +682,21 @@ def update_order_status(
     order.status = data.status
     db.commit()
     db.refresh(order)
+    return order_out(order)
+
+
+@app.patch("/orders/{order_id}/tracking")
+def set_tracking(
+    order_id: int,
+    data: TrackingIn,
+    vendor: models.Vendor = Depends(current_vendor),
+    db: Session = Depends(get_db),
+):
+    order = db.get(models.Order, order_id)
+    if order is None or order.vendor_id != vendor.id:
+        raise HTTPException(status_code=404, detail="Order not found")
+    order.courier, order.tracking_number = data.courier, data.tracking_number
+    db.commit()
     return order_out(order)
 
 
@@ -564,7 +753,10 @@ def connect_facebook(
     vendor: models.Vendor = Depends(current_vendor),
     db: Session = Depends(get_db),
 ):
+    meta.check_page(data.page_id, data.access_token)
     acct = db.query(models.ChannelAccount).filter_by(page_id=data.page_id).first()
+    if acct and acct.vendor_id != vendor.id:
+        raise HTTPException(status_code=409, detail="This Page is already connected to another shop")
     if acct:
         acct.vendor_id = vendor.id
         acct.access_token = data.access_token
@@ -576,3 +768,16 @@ def connect_facebook(
         )
     db.commit()
     return {"status": "connected"}
+
+# ---------- Routes: product photo upload ----------
+@app.post("/uploads", status_code=201)
+async def upload_image(file: UploadFile, vendor: models.Vendor = Depends(current_vendor)):
+    ext = {"image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp"}.get(file.content_type)
+    if ext is None:
+        raise HTTPException(status_code=400, detail="Use a JPG, PNG or WebP photo")
+    data = await file.read()
+    if len(data) > 2_000_000:
+        raise HTTPException(status_code=400, detail="Photo must be under 2 MB")
+    name = f"{secrets.token_hex(8)}{ext}"
+    (UPLOAD_DIR / name).write_bytes(data)
+    return {"url": f"/uploads/{name}"}

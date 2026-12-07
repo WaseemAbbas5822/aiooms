@@ -92,6 +92,7 @@ export type InboxMessage = {
   customer_contact: string;
   channel: string;
   direction: string;
+  thread: string;
   text: string;
   created_at: string | null;
   product: {
@@ -103,6 +104,11 @@ export type InboxMessage = {
 export type Order = {
   id: number;
   customer_name: string;
+  customer_contact: string;
+  address: string;
+  courier: string;
+  tracking_number: string;
+  next_statuses: string[];
   product_title: string;
   variant_label: string;
   quantity: number;
@@ -121,10 +127,52 @@ export const simulateMessage = (d: {
   product_id: number | null;
 }) => authFetch("/messages/simulate", { method: "POST", body: JSON.stringify(d) });
 export const listOrders = (): Promise<Order[]> => authFetch("/orders");
-export const createOrder = (d: { message_id: number; variant_id: number; quantity: number }) =>
+export const createOrder = (d: {
+  message_id: number;
+  variant_id: number;
+  quantity: number;
+  phone: string;
+  address: string;
+}) =>
   authFetch("/orders", { method: "POST", body: JSON.stringify(d) });
 export const setOrderStatus = (id: number, status: string) =>
   authFetch(`/orders/${id}/status`, { method: "PATCH", body: JSON.stringify({ status }) });
+
+export const setTracking = (id: number, courier: string, tracking_number: string) =>
+  authFetch(`/orders/${id}/tracking`, { method: "PATCH", body: JSON.stringify({ courier, tracking_number }) });
+export const updateProfile = (name: string, shop_name: string) =>
+  authFetch("/auth/me", { method: "PATCH", body: JSON.stringify({ name, shop_name }) });
+export const changePassword = (current: string, newPassword: string) =>
+  authFetch("/auth/password", { method: "POST", body: JSON.stringify({ current, new: newPassword }) });
+
+export async function importProducts(file: File): Promise<{ imported: number }> {
+  const form = new FormData();
+  form.set("file", file);
+  const res = await apiFetch(`${API_URL}/products/import`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${localStorage.getItem("token") || ""}` },
+    body: form,
+  });
+  const b = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(typeof b.detail === "string" ? b.detail : "Import failed");
+  return b;
+}
+
+export const connectFacebook = (page_id: string, access_token: string) =>
+  authFetch("/channels/facebook", { method: "POST", body: JSON.stringify({ page_id, access_token }) });
+
+export async function uploadImage(file: File): Promise<string> {
+  const form = new FormData();
+  form.set("file", file);
+  const res = await apiFetch(`${API_URL}/uploads`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${localStorage.getItem("token") || ""}` },
+    body: form,
+  });
+  const b = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(typeof b.detail === "string" ? b.detail : "Upload failed");
+  return `${API_URL}${b.url}`;
+}
 
 export type DashboardSummary = {
   shop_name: string;

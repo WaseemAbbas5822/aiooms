@@ -1,4 +1,4 @@
-﻿"""Feature 5: dashboard and sales analytics.
+"""Feature 5: dashboard and sales analytics.
 
 summarize() is a pure function (no database calls) so it is easy to test.
 build_dashboard() loads one vendor's rows and passes them to summarize().
@@ -60,17 +60,20 @@ def summarize(vendor, products, orders, messages, now=None):
     for m in incoming:
         messages_by_channel[m.channel] = messages_by_channel.get(m.channel, 0) + 1
 
-    # Enquiries and orders per product (matched by title)
+    # Enquiries and orders per product, matched by id so a rename keeps the history
+    # (shortcut: orders saved before product_id existed fall back to matching by title)
     per_product = {}
+    titles = {p.id: p.title for p in products}
 
-    def row(title):
-        return per_product.setdefault(title, {"title": title, "enquiries": 0, "orders": 0})
+    def row(pid, title):
+        key = pid if pid is not None else title
+        return per_product.setdefault(key, {"title": titles.get(pid, title), "enquiries": 0, "orders": 0})
 
     for m in incoming:
         if m.product is not None:
-            row(m.product.title)["enquiries"] += 1
+            row(m.product.id, m.product.title)["enquiries"] += 1
     for o in orders:
-        row(o.product_title)["orders"] += 1
+        row(o.product_id, o.product_title)["orders"] += 1
     products_performance = sorted(
         per_product.values(), key=lambda r: (-r["orders"], -r["enquiries"], r["title"])
     )

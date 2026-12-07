@@ -9,9 +9,14 @@ import {
   Variant,
   createProduct,
   deleteProduct,
+  changePassword,
+  connectFacebook,
   getMe,
+  importProducts,
   listProducts,
   updateProduct,
+  updateProfile,
+  uploadImage,
 } from "@/lib/api";
 
 const emptyForm: ProductInput = {
@@ -27,12 +32,16 @@ const grads = ["from-indigo-500 to-violet-500", "from-sky-500 to-cyan-400", "fro
 
 export default function DashboardPage() {
   const router = useRouter();
-  const [shop, setShop] = useState<{ shop_name: string; shop_slug: string } | null>(null);
+  const [shop, setShop] = useState<{ name: string; shop_name: string; shop_slug: string } | null>(null);
   const [products, setProducts] = useState<Product[]>([]);
   const [form, setForm] = useState<ProductInput>(emptyForm);
   const [editingId, setEditingId] = useState<number | null>(null);
   const [error, setError] = useState("");
   const [copied, setCopied] = useState(false);
+  const [fb, setFb] = useState({ page_id: "", token: "" });
+  const [fbMsg, setFbMsg] = useState("");
+  const [toolMsg, setToolMsg] = useState("");
+  const [acct, setAcct] = useState({ name: "", shop_name: "", current: "", next: "" });
 
   const handleError = useCallback(
     (err: unknown) => {
@@ -103,7 +112,7 @@ export default function DashboardPage() {
       image_url: p.image_url,
       low_stock_level: p.low_stock_level,
       variants: p.variants.length
-        ? p.variants.map((v) => ({ size: v.size, colour: v.colour, stock: v.stock }))
+        ? p.variants.map((v) => ({ id: v.id, size: v.size, colour: v.colour, stock: v.stock }))
         : [{ size: "", colour: "", stock: 0 }],
     });
     document.getElementById("product-form")?.scrollIntoView({ behavior: "smooth" });
@@ -185,7 +194,13 @@ export default function DashboardPage() {
             Image link (optional)
             <input className={`${field} mt-1 w-full font-normal`} placeholder="https://..."
               value={form.image_url} onChange={(e) => setForm({ ...form, image_url: e.target.value })} />
-            <span className="block text-xs font-normal text-slate-400">Paste a photo link</span>
+            <input className="mt-2 w-full text-xs font-normal" type="file" accept="image/jpeg,image/png,image/webp"
+              onChange={async (e) => {
+                const f = e.target.files?.[0];
+                if (!f) return;
+                try { setForm({ ...form, image_url: await uploadImage(f) }); setError(""); } catch (err) { handleError(err); }
+              }} />
+            <span className="block text-xs font-normal text-slate-400">Upload a photo (max 2 MB) or paste a link</span>
           </label>
         </div>
 
@@ -227,6 +242,84 @@ export default function DashboardPage() {
           )}
         </div>
       </form>
+
+      <details className="mb-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+        <summary className="cursor-pointer text-lg font-bold text-slate-900">📥 Import products from CSV</summary>
+        <p className="mt-3 text-sm text-slate-500">
+          Columns: <code>title, price, size, colour, stock</code>. One row per size/colour; rows with the same title become one product.
+        </p>
+        <input className="mt-2 text-sm" type="file" accept=".csv,text/csv"
+          onChange={async (e) => {
+            const f = e.target.files?.[0];
+            if (!f) return;
+            try {
+              const r = await importProducts(f);
+              setToolMsg(`Imported ${r.imported} product(s).`);
+              await load();
+            } catch (err) {
+              if ((err as Error).message === "UNAUTHORIZED") router.replace("/login");
+              else setToolMsg((err as Error).message);
+            }
+            e.target.value = "";
+          }} />
+        {toolMsg && <p className="mt-2 text-sm text-slate-600">{toolMsg}</p>}
+      </details>
+
+      <details className="mb-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+        <summary className="cursor-pointer text-lg font-bold text-slate-900">⚙️ Account</summary>
+        <form
+          className="mt-4 grid gap-2 sm:grid-cols-2"
+          onSubmit={async (e) => {
+            e.preventDefault();
+            try {
+              if (acct.name || acct.shop_name) await updateProfile(acct.name || shop!.name, acct.shop_name || shop!.shop_name);
+              if (acct.current && acct.next) await changePassword(acct.current, acct.next);
+              setToolMsg("Saved.");
+              setAcct({ name: "", shop_name: "", current: "", next: "" });
+              getMe().then(setShop).catch(handleError);
+            } catch (err) {
+              if ((err as Error).message === "UNAUTHORIZED") router.replace("/login");
+              else setToolMsg((err as Error).message);
+            }
+          }}
+        >
+          <input className={field} placeholder={`Shop name (${shop?.shop_name ?? ""})`} value={acct.shop_name}
+            onChange={(e) => setAcct({ ...acct, shop_name: e.target.value })} />
+          <input className={field} placeholder={`Your name (${shop?.name ?? ""})`} value={acct.name}
+            onChange={(e) => setAcct({ ...acct, name: e.target.value })} />
+          <input className={field} type="password" placeholder="Current password" value={acct.current}
+            onChange={(e) => setAcct({ ...acct, current: e.target.value })} />
+          <input className={field} type="password" minLength={8} placeholder="New password (8+ characters)" value={acct.next}
+            onChange={(e) => setAcct({ ...acct, next: e.target.value })} />
+          <button className="rounded-xl px-5 py-2.5 text-sm sm:col-span-2">Save</button>
+        </form>
+      </details>
+
+      <details className="mb-10 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+        <summary className="cursor-pointer text-lg font-bold text-slate-900">🔗 Connect Facebook Page</summary>
+        <form
+          className="mt-4 flex flex-wrap gap-2"
+          onSubmit={async (e) => {
+            e.preventDefault();
+            setFbMsg("");
+            try {
+              await connectFacebook(fb.page_id.trim(), fb.token.trim());
+              setFbMsg("Connected. New Messenger messages will appear in your inbox.");
+              setFb({ page_id: "", token: "" });
+            } catch (err) {
+              if ((err as Error).message === "UNAUTHORIZED") router.replace("/login");
+              else setFbMsg((err as Error).message);
+            }
+          }}
+        >
+          <input className={`${field} min-w-0 flex-1`} placeholder="Page ID" value={fb.page_id}
+            onChange={(e) => setFb({ ...fb, page_id: e.target.value })} required />
+          <input className={`${field} min-w-0 flex-[2]`} type="password" placeholder="Page access token" value={fb.token}
+            onChange={(e) => setFb({ ...fb, token: e.target.value })} required />
+          <button className="rounded-xl px-5 py-2.5 text-sm">Connect</button>
+          {fbMsg && <p className="w-full text-sm text-slate-600">{fbMsg}</p>}
+        </form>
+      </details>
 
       <h2 className="mb-4 text-lg text-slate-900">Your products ({products.length})</h2>
       {products.length === 0 && (

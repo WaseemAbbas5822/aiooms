@@ -1,4 +1,4 @@
-﻿"""Test cases for Feature 5 (dashboard analytics).
+"""Test cases for Feature 5 (dashboard analytics).
 
 Run from the backend folder:  pytest tests -v
 Needs:  pip install pytest httpx
@@ -161,7 +161,8 @@ def test_daily_summary_and_cod_amount(client):
     add_order(client, h, m1["id"], v, qty=2)               # 2000 pending
     add_order(client, h, m2["id"], v, qty=1)               # 1000 pending
     o3 = add_order(client, h, m3["id"], v, qty=1)          # 1000 -> delivered
-    client.patch(f"/orders/{o3['id']}/status", headers=h, json={"status": "Delivered"})
+    for st in ("Confirmed", "Dispatched", "Delivered"):
+        client.patch(f"/orders/{o3['id']}/status", headers=h, json={"status": st})
     daily = summary(client, h)["daily"]
     assert daily["orders_today"] == 3
     assert daily["cod_to_collect"] == 3000                 # delivered order excluded
