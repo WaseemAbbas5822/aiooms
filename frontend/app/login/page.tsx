@@ -1,7 +1,6 @@
 "use client";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import Link from "next/link";
 import AuthShell from "@/components/AuthShell";
 import { loginVendor } from "@/lib/api";
 
@@ -25,27 +24,21 @@ export default function LoginPage() {
     }
   }
 
-  const field = "w-full rounded-xl border border-slate-200 bg-white px-4 py-3";
-
   return (
-    <AuthShell
-      title="Welcome back 👋"
-      subtitle="Log in to manage your shop and orders."
-      footer={<>New vendor? <Link href="/register" className="font-bold">Create a shop</Link></>}
-    >
-      <form onSubmit={onSubmit} className="space-y-4">
-        <label className="block text-sm font-semibold text-slate-700">
-          Email
-          <input className={`${field} mt-1 font-normal`} type="email" placeholder="you@example.com" value={email}
+    <AuthShell mode="login" title="Welcome back" subtitle="Log in to see today's messages and orders.">
+      <form onSubmit={onSubmit} className="flex flex-col gap-4">
+        <div>
+          <label className="lbl" htmlFor="le">Email</label>
+          <input className="inp" id="le" type="email" autoComplete="email" value={email}
             onChange={(e) => setEmail(e.target.value)} required />
-        </label>
-        <label className="block text-sm font-semibold text-slate-700">
-          Password
-          <input className={`${field} mt-1 font-normal`} type="password" placeholder="Your password" value={password}
+        </div>
+        <div>
+          <label className="lbl" htmlFor="lp">Password</label>
+          <input className="inp" id="lp" type="password" autoComplete="current-password" value={password}
             onChange={(e) => setPassword(e.target.value)} required />
-        </label>
-        {error && <p className="rounded-xl bg-rose-50 p-3 text-sm text-rose-600">{error}</p>}
-        <button disabled={busy} className="w-full rounded-xl py-3 text-base">{busy ? "Logging in..." : "Login"}</button>
+        </div>
+        {error && <p role="alert" className="m-0 rounded-lg bg-[#FFE4EB] p-3 text-sm">{error}</p>}
+        <button disabled={busy} className="btn p" style={{ height: 48 }}>{busy ? "Logging in..." : "Log in"}</button>
       </form>
     </AuthShell>
   );

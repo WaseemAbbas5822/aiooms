@@ -1,365 +1,196 @@
 "use client";
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import Shell from "@/components/Shell";
-import Summary from "./Summary";
-import {
-  Product,
-  ProductInput,
-  Variant,
-  createProduct,
-  deleteProduct,
-  changePassword,
-  connectFacebook,
-  getMe,
-  importProducts,
-  listProducts,
-  updateProduct,
-  updateProfile,
-  uploadImage,
-} from "@/lib/api";
+import Icon from "@/components/Icon";
+import { DashboardSummary, Order, getDashboardSummary, getMe, listOrders } from "@/lib/api";
+import { money, statusBg } from "@/lib/ui";
 
-const emptyForm: ProductInput = {
-  title: "",
-  description: "",
-  price: 0,
-  image_url: "",
-  low_stock_level: 5,
-  variants: [{ size: "", colour: "", stock: 0 }],
-};
+const channels = [
+  { key: "instagram", label: "Instagram", color: "#0181B3" },
+  { key: "facebook", label: "Facebook", color: "#4D67A5" },
+  { key: "shop", label: "Shop page", color: "#00B5B5" },
+];
 
-const grads = ["from-indigo-500 to-violet-500", "from-sky-500 to-cyan-400", "from-emerald-500 to-teal-400", "from-rose-500 to-orange-400", "from-fuchsia-500 to-pink-400"];
+function greeting() {
+  const h = new Date().getHours();
+  return h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening";
+}
 
 export default function DashboardPage() {
   const router = useRouter();
-  const [shop, setShop] = useState<{ name: string; shop_name: string; shop_slug: string } | null>(null);
-  const [products, setProducts] = useState<Product[]>([]);
-  const [form, setForm] = useState<ProductInput>(emptyForm);
-  const [editingId, setEditingId] = useState<number | null>(null);
+  const [me, setMe] = useState<{ name: string; shop_slug: string } | null>(null);
+  const [data, setData] = useState<DashboardSummary | null>(null);
+  const [orders, setOrders] = useState<Order[]>([]);
   const [error, setError] = useState("");
   const [copied, setCopied] = useState(false);
-  const [fb, setFb] = useState({ page_id: "", token: "" });
-  const [fbMsg, setFbMsg] = useState("");
-  const [toolMsg, setToolMsg] = useState("");
-  const [acct, setAcct] = useState({ name: "", shop_name: "", current: "", next: "" });
-
-  const handleError = useCallback(
-    (err: unknown) => {
-      const msg = (err as Error).message;
-      if (msg === "UNAUTHORIZED") router.replace("/login");
-      else setError(msg);
-    },
-    [router]
-  );
-
-  const load = useCallback(async () => {
-    try {
-      setProducts(await listProducts());
-    } catch (err) {
-      handleError(err);
-    }
-  }, [handleError]);
 
   useEffect(() => {
     if (!localStorage.getItem("token")) {
       router.replace("/login");
       return;
     }
-    getMe()
-      .then((me) => {
-        if (me.role === "admin") router.replace("/admin");
-        else setShop(me);
+    Promise.all([getMe(), getDashboardSummary(), listOrders()])
+      .then(([m, d, o]) => {
+        if (m.role === "admin") router.replace("/admin");
+        setMe(m);
+        setData(d);
+        setOrders(o.slice(0, 4));
       })
-      .catch(handleError);
-    load();
-  }, [router, load, handleError]);
+      .catch((err: Error) => (err.message === "UNAUTHORIZED" ? router.replace("/login") : setError(err.message)));
+  }, [router]);
 
-  function setVariant(i: number, patch: Partial<Variant>) {
-    setForm({
-      ...form,
-      variants: form.variants.map((v, idx) => (idx === i ? { ...v, ...patch } : v)),
-    });
-  }
+  if (!data || !me)
+    return (
+      <Shell>
+        <p className={error ? "rounded-lg bg-[#FFE4EB] p-3 text-sm" : "mut"}>{error || "Loading your shop..."}</p>
+      </Shell>
+    );
 
-  async function onSubmit(e: React.FormEvent) {
-    e.preventDefault();
-    setError("");
-    const payload: ProductInput = {
-      ...form,
-      variants: form.variants.map((v) => ({
-        size: v.size,
-        colour: v.colour,
-        stock: Number(v.stock) || 0,
-      })),
-    };
-    try {
-      if (editingId) await updateProduct(editingId, payload);
-      else await createProduct(payload);
-      setForm(emptyForm);
-      setEditingId(null);
-      await load();
-    } catch (err) {
-      handleError(err);
-    }
-  }
-
-  function startEdit(p: Product) {
-    setEditingId(p.id);
-    setForm({
-      title: p.title,
-      description: p.description,
-      price: p.price,
-      image_url: p.image_url,
-      low_stock_level: p.low_stock_level,
-      variants: p.variants.length
-        ? p.variants.map((v) => ({ id: v.id, size: v.size, colour: v.colour, stock: v.stock }))
-        : [{ size: "", colour: "", stock: 0 }],
-    });
-    document.getElementById("product-form")?.scrollIntoView({ behavior: "smooth" });
-  }
-
-  async function onDelete(id: number) {
-    if (!confirm("Delete this product?")) return;
-    try {
-      await deleteProduct(id);
-      await load();
-    } catch (err) {
-      handleError(err);
-    }
-  }
-
-  function copyLink() {
-    if (!shop) return;
-    navigator.clipboard.writeText(`${window.location.origin}/business/${shop.shop_slug}`);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1800);
-  }
-
-  const field = "rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm";
+  const { daily, totals } = data;
+  const shopUrl = `${window.location.origin}/business/${me.shop_slug}`;
+  const maxEnq = Math.max(1, ...data.products_performance.map((p) => p.enquiries));
+  const maxMsg = Math.max(1, ...channels.map((c) => data.messages_by_channel[c.key] ?? 0));
+  const stat = (icon: "orders" | "cart" | "chat" | "box", label: string, value: React.ReactNode, note: string) => (
+    <div className="card flex items-start gap-4">
+      <span className="ico"><Icon name={icon} size={22} /></span>
+      <div>
+        <div className="mut text-[13px]">{label}</div>
+        <div className="text-[30px] font-bold leading-10 tracking-tight">{value}</div>
+        <div className="mut text-[13px]">{note}</div>
+      </div>
+    </div>
+  );
 
   return (
-    <Shell title={shop?.shop_name ?? "Dashboard"} subtitle="Your shop at a glance">
-      {shop && (
-        <div className="mb-8 flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-gradient-to-r from-indigo-600 to-violet-600 p-5 text-white shadow-lg shadow-indigo-500/20">
-          <div className="min-w-0">
-            <p className="text-sm text-indigo-100">Your shop link. Share it with customers</p>
-            <p className="truncate text-lg font-bold">/business/{shop.shop_slug}</p>
+    <Shell>
+      <section aria-label="Today at a glance" className="hero flex flex-wrap items-end justify-between gap-8 p-6 md:p-10">
+        <div className="relative max-w-[560px]">
+          <span className="chip glass" style={{ height: 28, padding: "0 14px", color: "#DFFCF3" }}>
+            {new Date().toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" })}
+          </span>
+          <h1 className="mb-2.5 mt-[18px] text-[34px] font-bold leading-[38px] tracking-tight md:text-[52px] md:leading-[56px]">
+            {greeting()}, {me.name.split(" ")[0]}
+          </h1>
+          <p className="m-0 text-lg leading-7 opacity-90">
+            {daily.orders_today} {daily.orders_today === 1 ? "order" : "orders"} today and {money(daily.cod_to_collect)} to collect on delivery.{" "}
+            {totals.waiting_chats} {totals.waiting_chats === 1 ? "chat is" : "chats are"} waiting for your reply.
+          </p>
+          <div className="mt-7 flex flex-wrap gap-3">
+            <Link className="btn cta" href="/inbox"><Icon name="chat" /> Reply to messages</Link>
+            <Link className="btn" href="/products/edit" style={{ color: "#DFFCF3", boxShadow: "inset 0 0 0 1px rgba(255,255,255,.4)" }}>
+              <Icon name="plus" /> Add product
+            </Link>
           </div>
-          <div className="flex gap-2">
-            <button onClick={copyLink} className="rounded-xl bg-white/20 px-4 py-2 text-sm hover:bg-white/30">
-              {copied ? "Copied ✓" : "Copy link"}
+        </div>
+        <div className="glass float relative min-w-[290px] px-[22px] py-5">
+          <div className="text-[13px] opacity-80">Your shop link</div>
+          <div className="mb-3.5 mt-1 break-all text-[21px] font-semibold">aiooms/business/{me.shop_slug}</div>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" className="btn" style={{ height: 40, background: "#DFFCF3", color: "#021F28" }}
+              onClick={() => { navigator.clipboard.writeText(shopUrl); setCopied(true); setTimeout(() => setCopied(false), 1800); }}>
+              {copied ? "Copied" : "Copy link"}
             </button>
-            <a href={`/business/${shop.shop_slug}`} target="_blank" className="rounded-xl bg-white px-4 py-2 text-sm font-semibold text-indigo-700 hover:no-underline hover:shadow-lg">
-              Visit shop ↗
+            <a className="btn" href={`/business/${me.shop_slug}`} target="_blank" rel="noreferrer"
+              style={{ height: 40, color: "#DFFCF3", boxShadow: "inset 0 0 0 1px rgba(255,255,255,.4)" }}>
+              <Icon name="external" /> View shop
             </a>
           </div>
         </div>
-      )}
+      </section>
 
-      <Summary refreshKey={products} />
+      <section aria-label="Today" className="grid gap-4" style={{ gridTemplateColumns: "repeat(auto-fit,minmax(min(230px,100%),1fr))" }}>
+        {stat("orders", "Orders today", daily.orders_today, `${data.orders_by_status.Pending ?? 0} waiting for confirmation`)}
+        {stat("cart", "Cash on delivery to collect", <span className="whitespace-nowrap">{money(daily.cod_to_collect)}</span>, `${data.orders_by_status.Dispatched ?? 0} orders out for delivery`)}
+        {stat("chat", "Chats waiting for reply", totals.waiting_chats, `${totals.messages} customer messages in total`)}
+        {stat("box", "Running low", (
+          <span className="flex flex-wrap items-center gap-2.5">
+            {daily.low_stock_count} {daily.low_stock_count === 1 ? "item" : "items"}
+            {daily.low_stock_count > 0 && <span className="chip" style={{ background: "#F44D78" }}>Restock soon</span>}
+          </span>
+        ), "At or below each product's alert level")}
+      </section>
 
-      <form id="product-form" onSubmit={onSubmit} className="mb-10 space-y-5 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
-        <div className="flex items-center justify-between">
-          <h2 className="text-lg text-slate-900">{editingId ? "✏️ Edit product" : "➕ Add product"}</h2>
-          {editingId && <span className="rounded-full bg-amber-100 px-3 py-1 text-xs font-bold text-amber-700">Editing</span>}
-        </div>
-
-        <label className="block text-sm font-semibold text-slate-700">
-          Product name
-          <input className={`${field} mt-1 w-full font-normal`} placeholder="e.g. Lawn Suit"
-            value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} required />
-        </label>
-
-        <label className="block text-sm font-semibold text-slate-700">
-          Description (optional)
-          <textarea className={`${field} mt-1 w-full font-normal`} rows={2} placeholder="Fabric, details, delivery info..."
-            value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
-        </label>
-
-        <div className="grid gap-4 sm:grid-cols-3">
-          <label className="text-sm font-semibold text-slate-700">
-            Price (PKR)
-            <input className={`${field} mt-1 w-full font-normal`} type="number" min={0}
-              value={form.price} onChange={(e) => setForm({ ...form, price: Number(e.target.value) })} required />
-            <span className="block text-xs font-normal text-slate-400">Selling price of one piece</span>
-          </label>
-          <label className="text-sm font-semibold text-slate-700">
-            Low stock alert at
-            <input className={`${field} mt-1 w-full font-normal`} type="number" min={0}
-              value={form.low_stock_level}
-              onChange={(e) => setForm({ ...form, low_stock_level: Number(e.target.value) })} />
-            <span className="block text-xs font-normal text-slate-400">Warn me at this number or less</span>
-          </label>
-          <label className="text-sm font-semibold text-slate-700">
-            Image link (optional)
-            <input className={`${field} mt-1 w-full font-normal`} placeholder="https://..."
-              value={form.image_url} onChange={(e) => setForm({ ...form, image_url: e.target.value })} />
-            <input className="mt-2 w-full text-xs font-normal" type="file" accept="image/jpeg,image/png,image/webp"
-              onChange={async (e) => {
-                const f = e.target.files?.[0];
-                if (!f) return;
-                try { setForm({ ...form, image_url: await uploadImage(f) }); setError(""); } catch (err) { handleError(err); }
-              }} />
-            <span className="block text-xs font-normal text-slate-400">Upload a photo (max 2 MB) or paste a link</span>
-          </label>
-        </div>
-
-        <div className="rounded-xl bg-slate-50 p-4">
-          <p className="text-sm font-semibold text-slate-700">Sizes and colours</p>
-          <p className="mb-3 text-xs text-slate-400">One row for each size/colour you sell. Example: M, Blue, 5 pieces.</p>
-          <div className="mb-1 grid grid-cols-[1fr_1fr_110px_36px] gap-2 text-xs text-slate-500">
-            <span>Size</span><span>Colour</span><span>Pieces</span><span />
-          </div>
-          {form.variants.map((v, i) => (
-            <div key={i} className="mb-2 grid grid-cols-[1fr_1fr_110px_36px] gap-2">
-              <input className={field} placeholder="e.g. M" value={v.size}
-                onChange={(e) => setVariant(i, { size: e.target.value })} />
-              <input className={field} placeholder="e.g. Blue" value={v.colour}
-                onChange={(e) => setVariant(i, { colour: e.target.value })} />
-              <input className={field} type="number" min={0} value={v.stock}
-                onChange={(e) => setVariant(i, { stock: Number(e.target.value) })} />
-              <button type="button" title="Remove this row"
-                className="rounded-xl bg-rose-100 px-0 text-rose-600 hover:bg-rose-200 hover:shadow-none"
-                onClick={() => setForm({ ...form, variants: form.variants.filter((_, idx) => idx !== i) })}>
-                ✕
-              </button>
+      <section className="grid gap-4" style={{ gridTemplateColumns: "repeat(auto-fit,minmax(min(420px,100%),1fr))" }}>
+        <div className="card">
+          <h2 className="h2">Top products</h2>
+          <p className="mut mb-3 mt-0.5 text-[13px]">Enquiries from chats, and how many became orders</p>
+          {data.products_performance.length === 0 && <p className="mut text-sm">No enquiries or orders yet.</p>}
+          {data.products_performance.slice(0, 5).map((p) => (
+            <div key={p.title} className="grid items-center gap-3 border-t border-[rgba(2,31,40,.08)] py-3 text-sm"
+              style={{ gridTemplateColumns: "minmax(0,1.3fr) minmax(0,1fr) 56px" }}>
+              <span className="truncate font-semibold">{p.title}</span>
+              <div className="flex items-center gap-2">
+                <div className="h-2 flex-1 rounded bg-[rgba(2,31,40,.1)]">
+                  <div className="bar h-2 rounded bg-[#0181B3]" style={{ width: `${(p.enquiries / maxEnq) * 100}%` }} />
+                </div>
+                <span className="w-6 text-right">{p.enquiries}</span>
+              </div>
+              <span className="text-right">{p.orders} {p.orders === 1 ? "order" : "orders"}</span>
             </div>
           ))}
-          <button type="button" className="mt-1 rounded-xl bg-indigo-100 px-3 py-1.5 text-sm text-indigo-700 hover:bg-indigo-200 hover:shadow-none"
-            onClick={() => setForm({ ...form, variants: [...form.variants, { size: "", colour: "", stock: 0 }] })}>
-            + Add another size/colour
-          </button>
         </div>
+        <div className="card">
+          <h2 className="h2">Messages by channel</h2>
+          <p className="mut mb-4 mt-0.5 text-[13px]">{totals.messages} customer messages</p>
+          <div className="flex flex-col gap-5">
+            {channels.map((c) => {
+              const n = data.messages_by_channel[c.key] ?? 0;
+              return (
+                <div key={c.key}>
+                  <div className="mb-1.5 flex justify-between text-sm"><span className="font-semibold">{c.label}</span><span>{n}</span></div>
+                  <div className="h-3 rounded-md bg-[rgba(2,31,40,.1)]">
+                    <div className="bar h-3 rounded-md" style={{ width: `${(n / maxMsg) * 100}%`, background: c.color }} />
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      </section>
 
-        {error && <p className="rounded-xl bg-rose-50 p-3 text-sm text-rose-600">{error}</p>}
-        <div className="flex gap-2">
-          <button className="rounded-xl px-6 py-2.5">{editingId ? "Save changes" : "Add product"}</button>
-          {editingId && (
-            <button type="button" className="rounded-xl bg-slate-100 px-6 py-2.5 text-slate-600 hover:bg-slate-200 hover:shadow-none"
-              onClick={() => { setEditingId(null); setForm(emptyForm); }}>
-              Cancel
-            </button>
+      <section className="grid gap-4" style={{ gridTemplateColumns: "repeat(auto-fit,minmax(min(420px,100%),1fr))" }}>
+        <div className="card">
+          <div className="flex items-center justify-between gap-3">
+            <h2 className="h2">Running low</h2>
+            <Link href="/products" className="text-sm font-semibold !text-[#4D67A5]">Manage stock</Link>
+          </div>
+          {data.low_stock_items.length === 0 && <p className="mut mt-3 text-sm">Nothing is running low.</p>}
+          {data.low_stock_items.slice(0, 5).map((i, n) => (
+            <div key={`${i.product_id}-${n}`} className="mt-3 flex items-center justify-between gap-3 border-t border-[rgba(2,31,40,.08)] pt-3">
+              <div>
+                <div className="text-sm font-semibold">{i.title}</div>
+                <div className="mut text-[13px]">{[i.size, i.colour].filter(Boolean).join(" / ") || "Single option"}</div>
+              </div>
+              <span className="chip" style={{ background: i.stock === 0 ? "#E3EAEC" : "#F44D78" }}>{i.stock === 0 ? "Sold out" : `${i.stock} left`}</span>
+            </div>
+          ))}
+        </div>
+        <div className="card">
+          <div className="flex items-center justify-between gap-3">
+            <h2 className="h2">Recent orders</h2>
+            <Link href="/inbox" className="text-sm font-semibold !text-[#4D67A5]">All orders</Link>
+          </div>
+          {orders.length === 0 ? (
+            <p className="mut mt-3 text-sm">No orders yet. Open a chat and tap Make order.</p>
+          ) : (
+            <div className="mt-2 overflow-x-auto">
+              <table>
+                <thead><tr><th>ORDER</th><th>CUSTOMER</th><th>TOTAL</th><th>STATUS</th></tr></thead>
+                <tbody>
+                  {orders.map((o) => (
+                    <tr key={o.id}>
+                      <td>#{o.id}</td><td>{o.customer_name}</td><td>{money(o.total)}</td>
+                      <td><span className="chip" style={{ background: statusBg[o.status] ?? "#E3EAEC" }}>{o.status}</span></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           )}
         </div>
-      </form>
-
-      <details className="mb-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-        <summary className="cursor-pointer text-lg font-bold text-slate-900">📥 Import products from CSV</summary>
-        <p className="mt-3 text-sm text-slate-500">
-          Columns: <code>title, price, size, colour, stock</code>. One row per size/colour; rows with the same title become one product.
-        </p>
-        <input className="mt-2 text-sm" type="file" accept=".csv,text/csv"
-          onChange={async (e) => {
-            const f = e.target.files?.[0];
-            if (!f) return;
-            try {
-              const r = await importProducts(f);
-              setToolMsg(`Imported ${r.imported} product(s).`);
-              await load();
-            } catch (err) {
-              if ((err as Error).message === "UNAUTHORIZED") router.replace("/login");
-              else setToolMsg((err as Error).message);
-            }
-            e.target.value = "";
-          }} />
-        {toolMsg && <p className="mt-2 text-sm text-slate-600">{toolMsg}</p>}
-      </details>
-
-      <details className="mb-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-        <summary className="cursor-pointer text-lg font-bold text-slate-900">⚙️ Account</summary>
-        <form
-          className="mt-4 grid gap-2 sm:grid-cols-2"
-          onSubmit={async (e) => {
-            e.preventDefault();
-            try {
-              if (acct.name || acct.shop_name) await updateProfile(acct.name || shop!.name, acct.shop_name || shop!.shop_name);
-              if (acct.current && acct.next) await changePassword(acct.current, acct.next);
-              setToolMsg("Saved.");
-              setAcct({ name: "", shop_name: "", current: "", next: "" });
-              getMe().then(setShop).catch(handleError);
-            } catch (err) {
-              if ((err as Error).message === "UNAUTHORIZED") router.replace("/login");
-              else setToolMsg((err as Error).message);
-            }
-          }}
-        >
-          <input className={field} placeholder={`Shop name (${shop?.shop_name ?? ""})`} value={acct.shop_name}
-            onChange={(e) => setAcct({ ...acct, shop_name: e.target.value })} />
-          <input className={field} placeholder={`Your name (${shop?.name ?? ""})`} value={acct.name}
-            onChange={(e) => setAcct({ ...acct, name: e.target.value })} />
-          <input className={field} type="password" placeholder="Current password" value={acct.current}
-            onChange={(e) => setAcct({ ...acct, current: e.target.value })} />
-          <input className={field} type="password" minLength={8} placeholder="New password (8+ characters)" value={acct.next}
-            onChange={(e) => setAcct({ ...acct, next: e.target.value })} />
-          <button className="rounded-xl px-5 py-2.5 text-sm sm:col-span-2">Save</button>
-        </form>
-      </details>
-
-      <details className="mb-10 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-        <summary className="cursor-pointer text-lg font-bold text-slate-900">🔗 Connect Facebook Page</summary>
-        <form
-          className="mt-4 flex flex-wrap gap-2"
-          onSubmit={async (e) => {
-            e.preventDefault();
-            setFbMsg("");
-            try {
-              await connectFacebook(fb.page_id.trim(), fb.token.trim());
-              setFbMsg("Connected. New Messenger messages will appear in your inbox.");
-              setFb({ page_id: "", token: "" });
-            } catch (err) {
-              if ((err as Error).message === "UNAUTHORIZED") router.replace("/login");
-              else setFbMsg((err as Error).message);
-            }
-          }}
-        >
-          <input className={`${field} min-w-0 flex-1`} placeholder="Page ID" value={fb.page_id}
-            onChange={(e) => setFb({ ...fb, page_id: e.target.value })} required />
-          <input className={`${field} min-w-0 flex-[2]`} type="password" placeholder="Page access token" value={fb.token}
-            onChange={(e) => setFb({ ...fb, token: e.target.value })} required />
-          <button className="rounded-xl px-5 py-2.5 text-sm">Connect</button>
-          {fbMsg && <p className="w-full text-sm text-slate-600">{fbMsg}</p>}
-        </form>
-      </details>
-
-      <h2 className="mb-4 text-lg text-slate-900">Your products ({products.length})</h2>
-      {products.length === 0 && (
-        <div className="rounded-2xl border border-slate-200 bg-white p-10 text-center text-slate-400 shadow-sm">
-          <p className="text-4xl">📦</p>
-          <p className="mt-2">No products yet. Add your first one above.</p>
-        </div>
-      )}
-      <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
-        {products.map((p) => (
-          <div key={p.id} className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm transition hover:-translate-y-1 hover:shadow-xl">
-            <div
-              className={`relative flex h-40 items-center justify-center bg-gradient-to-br ${grads[p.title.length % grads.length]} bg-cover bg-center text-5xl font-black text-white/70`}
-              style={p.image_url ? { backgroundImage: `url(${p.image_url})` } : undefined}
-            >
-              {!p.image_url && p.title.slice(0, 1).toUpperCase()}
-              {p.low_stock && (
-                <span className="absolute left-3 top-3 rounded-full bg-rose-500 px-2.5 py-1 text-xs font-bold text-white">Low stock</span>
-              )}
-            </div>
-            <div className="p-4">
-              <div className="flex items-start justify-between gap-2">
-                <p className="font-bold text-slate-900">{p.title}</p>
-                <p className="shrink-0 font-extrabold text-indigo-600">PKR {p.price.toLocaleString()}</p>
-              </div>
-              <div className="mt-3 flex flex-wrap gap-1.5">
-                {p.variants.map((v) => (
-                  <span key={v.id} className={`rounded-full px-2.5 py-1 text-xs font-semibold ${v.stock <= p.low_stock_level ? "bg-rose-100 text-rose-700" : "bg-slate-100 text-slate-600"}`}>
-                    {v.size || "-"} / {v.colour || "-"} · {v.stock}
-                  </span>
-                ))}
-              </div>
-              <div className="mt-4 flex gap-2">
-                <button className="flex-1 rounded-xl bg-indigo-100 py-2 text-sm text-indigo-700 hover:bg-indigo-200 hover:shadow-none" onClick={() => startEdit(p)}>Edit</button>
-                <button className="flex-1 rounded-xl bg-rose-100 py-2 text-sm text-rose-600 hover:bg-rose-200 hover:shadow-none" onClick={() => onDelete(p.id)}>Delete</button>
-              </div>
-            </div>
-          </div>
-        ))}
-      </div>
+      </section>
     </Shell>
   );
 }
