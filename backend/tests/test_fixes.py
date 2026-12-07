@@ -148,3 +148,18 @@ def test_facebook_attachment_is_shown_with_its_link(client, monkeypatch):
     sig = "sha256=" + hmac.new(b"s", body, hashlib.sha256).hexdigest()
     assert client.post("/webhook/meta", content=body, headers={"X-Hub-Signature-256": sig}).status_code == 200
     assert client.get("/messages", headers=h).json()[0]["text"] == "[image] http://x/y.jpg"
+
+
+def test_dashboard_counts_chats_waiting_for_reply(client):
+    h = signup(client, "a@test.com", "Shop A")
+    m1 = add_message(client, h, None, name="Ali")
+    add_message(client, h, None, name="Sara")
+    assert client.get("/dashboard/summary", headers=h).json()["totals"]["waiting_chats"] == 2
+    client.post(f"/messages/{m1['id']}/reply", headers=h, json={"text": "ok"})
+    assert client.get("/dashboard/summary", headers=h).json()["totals"]["waiting_chats"] == 1
+
+
+def test_order_reports_its_channel(client):
+    h = signup(client, "a@test.com", "Shop A")
+    _, o = _order(client, h)
+    assert o["channel"] == "facebook"

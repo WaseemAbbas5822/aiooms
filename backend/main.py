@@ -263,6 +263,7 @@ def order_out(o: models.Order) -> dict:
         "customer_name": o.customer_name,
         "customer_contact": o.customer_contact,
         "address": o.address or "",
+        "channel": o.message.channel if o.message else "",
         "courier": o.courier or "",
         "tracking_number": o.tracking_number or "",
         "next_statuses": TRANSITIONS.get(o.status, []),

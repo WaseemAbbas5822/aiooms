@@ -60,6 +60,12 @@ def summarize(vendor, products, orders, messages, now=None):
     for m in incoming:
         messages_by_channel[m.channel] = messages_by_channel.get(m.channel, 0) + 1
 
+    # Chats whose latest message is from the customer, i.e. waiting for the vendor's reply
+    latest = {}
+    for m in sorted(messages, key=lambda m: m.id):
+        latest[(m.channel, m.chat_token or m.customer_contact or m.customer_name)] = m
+    waiting_chats = sum(1 for m in latest.values() if m.direction == "in")
+
     # Enquiries and orders per product, matched by id so a rename keeps the history
     # (shortcut: orders saved before product_id existed fall back to matching by title)
     per_product = {}
@@ -95,6 +101,7 @@ def summarize(vendor, products, orders, messages, now=None):
             "products": len(products),
             "orders": len(orders),
             "messages": len(incoming),
+            "waiting_chats": waiting_chats,
         },
         "products": product_rows,
         "low_stock_items": low_stock_items,

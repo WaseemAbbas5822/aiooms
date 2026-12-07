@@ -84,7 +84,7 @@ def test_empty_dashboard(client):
     h = signup(client)
     d = summary(client, h)
     assert d["shop_link"] == "/business/rehan-boutique"
-    assert d["totals"] == {"products": 0, "orders": 0, "messages": 0}
+    assert d["totals"] == {"products": 0, "orders": 0, "messages": 0, "waiting_chats": 0}
     assert d["low_stock_items"] == []
     assert all(n == 0 for n in d["orders_by_status"].values())
     assert d["daily"]["orders_today"] == 0
@@ -177,5 +177,5 @@ def test_vendor_data_is_separate(client):
     m = add_message(client, h1, p["id"])
     add_order(client, h1, m["id"], p["variants"][1]["id"])
     d2 = summary(client, h2)
-    assert d2["totals"] == {"products": 0, "orders": 0, "messages": 0}
+    assert d2["totals"] == {"products": 0, "orders": 0, "messages": 0, "waiting_chats": 0}
     assert d2["shop_link"] == "/business/shop-b"
