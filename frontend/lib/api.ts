@@ -106,6 +106,7 @@ export type Order = {
   customer_name: string;
   customer_contact: string;
   address: string;
+  channel: string;
   courier: string;
   tracking_number: string;
   next_statuses: string[];
@@ -177,7 +178,7 @@ export async function uploadImage(file: File): Promise<string> {
 export type DashboardSummary = {
   shop_name: string;
   shop_link: string;
-  totals: { products: number; orders: number; messages: number };
+  totals: { products: number; orders: number; messages: number; waiting_chats: number };
   products: { id: number; title: string; total_stock: number; variant_count: number }[];
   low_stock_items: {
     product_id: number;

@@ -88,6 +88,8 @@ class Order(Base):
     stock_restored = Column(Boolean, default=False)
     created_at = Column(DateTime(timezone=True), default=utcnow)
 
+    message = relationship("Message")
+
 
 class ChannelAccount(Base):
     __tablename__ = "channel_accounts"

@@ -1,7 +1,10 @@
 "use client";
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import { useParams } from "next/navigation";
+import Icon from "@/components/Icon";
+import SafeImg from "@/components/SafeImg";
 import { API_URL, apiFetch } from "@/lib/api";
+import { money } from "@/lib/ui";
 
 type PublicProduct = {
   id: number;
@@ -13,32 +16,43 @@ type PublicProduct = {
 };
 type Shop = { shop_name: string; shop_slug: string; products: PublicProduct[] };
 
-const grads = ["from-indigo-500 to-violet-500", "from-sky-500 to-cyan-400", "from-emerald-500 to-teal-400", "from-rose-500 to-orange-400", "from-fuchsia-500 to-pink-400"];
+function variantText(p: PublicProduct) {
+  const uniq = (f: "size" | "colour") => [...new Set(p.variants.map((v) => v[f]).filter(Boolean))];
+  const sizes = uniq("size");
+  const colours = uniq("colour");
+  return [sizes.join(", "), colours.length > 3 ? `${colours.length} colours` : colours.join(", ")].filter(Boolean).join(" · ") || "One size";
+}
+
+// A random id kept in this browser lets the customer read the seller's replies later.
+function chatToken() {
+  let t = localStorage.getItem("chat_token");
+  if (!t) {
+    t = crypto.randomUUID();
+    localStorage.setItem("chat_token", t);
+  }
+  return t;
+}
 
 function ShopView() {
   const { slug } = useParams<{ slug: string }>();
   const [shop, setShop] = useState<Shop | null>(null);
   const [notFound, setNotFound] = useState(false);
-  const [openId, setOpenId] = useState<number | null>(null);
+  const [productId, setProductId] = useState<number | null>(null);
   const [name, setName] = useState("");
   const [contact, setContact] = useState("");
   const [text, setText] = useState("");
-  const [status, setStatus] = useState("");
-  const [ok, setOk] = useState(false);
-  const [q, setQ] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [toast, setToast] = useState<{ ok: boolean; text: string } | null>(null);
   const [chat, setChat] = useState<{ direction: string; text: string }[]>([]);
   const [chatOpen, setChatOpen] = useState(false);
   const [followUp, setFollowUp] = useState("");
+  const nameRef = useRef<HTMLInputElement>(null);
 
-  // A random id kept in this browser lets the customer read the seller's replies later.
-  function chatToken() {
-    let t = localStorage.getItem("chat_token");
-    if (!t) {
-      t = crypto.randomUUID();
-      localStorage.setItem("chat_token", t);
-    }
-    return t;
-  }
+  useEffect(() => {
+    apiFetch(`${API_URL}/shops/${slug}`)
+      .then(async (res) => (res.ok ? setShop(await res.json()) : setNotFound(true)))
+      .catch(() => setToast({ ok: false, text: "Could not reach the server." }));
+  }, [slug]);
 
   useEffect(() => {
     const load = () =>
@@ -51,218 +65,144 @@ function ShopView() {
     return () => clearInterval(t);
   }, [slug]);
 
+  useEffect(() => {
+    if (!toast?.ok) return;
+    const t = setTimeout(() => setToast(null), 4500);
+    return () => clearTimeout(t);
+  }, [toast]);
+
+  async function post(body: Record<string, unknown>) {
+    return apiFetch(`${API_URL}/shops/${slug}/messages`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ...body, chat_token: chatToken() }),
+    });
+  }
+
+  async function send(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    const res = await post({ customer_name: name, customer_contact: contact, text, product_id: productId }).catch(() => null);
+    setBusy(false);
+    if (res?.ok) {
+      localStorage.setItem("chat_name", name);
+      setToast({ ok: true, text: "Message sent. Open My chat to see the seller's reply." });
+      setText("");
+    } else {
+      setToast({ ok: false, text: res?.status === 429 ? "Too many messages. Please wait a minute." : "Could not send the message. Please try again." });
+    }
+  }
+
   async function sendFollowUp() {
     const t = followUp.trim();
     if (!t) return;
-    const res = await apiFetch(`${API_URL}/shops/${slug}/messages`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ customer_name: localStorage.getItem("chat_name") || "Customer", text: t, chat_token: chatToken() }),
-    });
-    if (res.ok) {
+    const res = await post({ customer_name: localStorage.getItem("chat_name") || "Customer", text: t }).catch(() => null);
+    if (res?.ok) {
       setFollowUp("");
       setChat([...chat, { direction: "in", text: t }]);
     }
   }
 
-  useEffect(() => {
-    apiFetch(`${API_URL}/shops/${slug}`)
-      .then(async (res) => {
-        if (!res.ok) {
-          setNotFound(true);
-          return;
-        }
-        setShop(await res.json());
-      })
-      .catch(() => setStatus("Could not reach the server."));
-  }, [slug]);
-
-  useEffect(() => {
-    if (!status || !ok) return;
-    const t = setTimeout(() => setStatus(""), 4000);
-    return () => clearTimeout(t);
-  }, [status, ok]);
-
-  async function send(e: React.FormEvent, productId: number) {
-    e.preventDefault();
-    setStatus("");
-    const res = await apiFetch(`${API_URL}/shops/${slug}/messages`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        customer_name: name,
-        customer_contact: contact,
-        text,
-        product_id: productId,
-        chat_token: chatToken(),
-      }),
-    });
-    if (res.ok) {
-      localStorage.setItem("chat_name", name);
-      setOk(true);
-      setStatus("Message sent. The seller will reply soon. Open \"My chat\" to see their reply.");
-      setText("");
-      setOpenId(null);
-    } else {
-      setOk(false);
-      setStatus(res.status === 429 ? "Too many messages. Please wait a minute." : "Could not send the message. Please try again.");
-    }
-  }
-
   if (notFound)
     return (
-      <main className="flex min-h-screen flex-col items-center justify-center text-center">
-        <p className="text-6xl">🛍️</p>
-        <h1 className="mt-4 text-2xl text-slate-900">Shop not found</h1>
-        <p className="mt-1 text-slate-500">Please check the link and try again.</p>
-      </main>
+      <div className="app flex min-h-screen flex-col items-center justify-center gap-3 p-6 text-center">
+        <span className="ico"><Icon name="box" size={22} /></span>
+        <h1 className="m-0 text-2xl font-bold">Shop not found</h1>
+        <p className="mut m-0">This link may be wrong, or the shop is closed.</p>
+      </div>
     );
-  if (!shop)
-    return (
-      <main className="flex min-h-screen items-center justify-center text-slate-400">
-        {status || "Loading shop..."}
-      </main>
-    );
+  if (!shop) return <div className="app min-h-screen p-8"><p className="mut">Loading shop...</p></div>;
 
-  const field = "w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm";
-  const list = shop.products.filter((p) => p.title.toLowerCase().includes(q.toLowerCase()));
-  const openProduct = shop.products.find((p) => p.id === openId);
+  const asked = shop.products.find((p) => p.id === productId);
 
   return (
-    <div className="min-h-screen">
-      <header className="relative overflow-hidden bg-gradient-to-br from-indigo-700 via-indigo-600 to-violet-600 px-6 pb-16 pt-12 text-white">
-        <div className="absolute -right-16 -top-16 h-64 w-64 rounded-full bg-white/10" />
-        <div className="absolute -bottom-24 left-10 h-56 w-56 rounded-full bg-fuchsia-400/20" />
-        <div className="relative mx-auto flex max-w-5xl flex-col items-start gap-5 sm:flex-row sm:items-center">
-          <div className="flex h-20 w-20 shrink-0 items-center justify-center rounded-3xl bg-white text-4xl font-black text-indigo-600 shadow-xl">
-            {shop.shop_name.slice(0, 1).toUpperCase()}
-          </div>
-          <div>
-            <h1 className="text-4xl text-white">{shop.shop_name}</h1>
-            <p className="mt-1 text-indigo-100">Browse products and message the seller directly.</p>
-            <div className="mt-3 flex flex-wrap gap-2 text-xs font-semibold">
-              <span className="rounded-full bg-white/20 px-3 py-1">💬 Chat with seller</span>
-              <span className="rounded-full bg-white/20 px-3 py-1">📦 {shop.products.length} products</span>
-            </div>
-          </div>
-        </div>
-      </header>
+    <div className="app min-h-screen">
+      <div className="mx-auto flex max-w-[520px] flex-col gap-6 px-4 pb-10 pt-6">
+        <header className="flex flex-col gap-2 border-b border-[rgba(2,31,40,.14)] pb-4">
+          <span className="mut text-[13px]">aiooms/business/{shop.shop_slug}</span>
+          <h1 className="m-0 text-[32px] font-bold leading-[38px]">{shop.shop_name}</h1>
+          <p className="m-0 text-base leading-6">Browse the products and ask the seller directly. Cash on delivery.</p>
+        </header>
 
-      <main className="relative mx-auto -mt-8 max-w-5xl px-6 pb-16">
-        <div className="mb-8 flex items-center gap-3 rounded-2xl border border-slate-200 bg-white p-3 shadow-lg shadow-indigo-500/10">
-          <span className="pl-2 text-lg">🔍</span>
-          <input
-            className="w-full border-0 bg-transparent px-1 py-2 shadow-none focus:shadow-none"
-            placeholder="Search products..."
-            value={q}
-            onChange={(e) => setQ(e.target.value)}
-          />
-        </div>
-
-        {shop.products.length === 0 && (
-          <p className="py-16 text-center text-slate-400">No products yet. Please check back soon.</p>
-        )}
-        {shop.products.length > 0 && list.length === 0 && (
-          <p className="py-16 text-center text-slate-400">No product matches "{q}".</p>
-        )}
-
-        <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
-          {list.map((p) => (
-            <div key={p.id} className="group overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm transition duration-300 hover:-translate-y-1.5 hover:shadow-2xl hover:shadow-indigo-500/20">
-              <div className="relative h-56 overflow-hidden">
-                {p.image_url ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img src={p.image_url} alt={p.title} className="h-full w-full object-cover transition duration-500 group-hover:scale-110" />
+        <section aria-label="Products" className="grid gap-x-4 gap-y-5" style={{ gridTemplateColumns: "repeat(auto-fit,minmax(min(150px,100%),1fr))" }}>
+          {shop.products.length === 0 && <p className="mut col-span-full m-0">No products yet. Please check back soon.</p>}
+          {shop.products.map((p) => {
+            const soldOut = p.variants.length === 0;
+            return (
+              <div key={p.id} className="tile flex flex-col gap-2">
+                <div className="flex aspect-square items-center justify-center overflow-hidden rounded-[22px] text-[#5C6B70]"
+                  style={{ background: "linear-gradient(145deg,#F2FFFB,#DFFCF3 55%,#C6F2E6)", boxShadow: "inset 0 1px 0 #fff,0 14px 28px -16px rgba(2,31,40,.3)", opacity: soldOut ? 0.6 : 1 }}>
+                  <SafeImg src={p.image_url} size={32} />
+                </div>
+                <div>
+                  <div className="text-[15px] font-semibold">{p.title}</div>
+                  <div className="mt-0.5 text-[15px]">{money(p.price)}</div>
+                  <div className="mut mt-0.5 text-[13px]">{soldOut ? "Back soon" : variantText(p)}</div>
+                </div>
+                {soldOut ? (
+                  <span className="btn s" style={{ width: "100%", color: "#5C6B70", boxShadow: "inset 0 0 0 1px rgba(2,31,40,.14)", cursor: "default" }}>Sold out</span>
                 ) : (
-                  <div className={`flex h-full w-full items-center justify-center bg-gradient-to-br ${grads[p.title.length % grads.length]} text-7xl font-black text-white/70`}>
-                    {p.title.slice(0, 1).toUpperCase()}
-                  </div>
-                )}
-                <span className="absolute right-3 top-3 rounded-full bg-white/95 px-3 py-1 text-sm font-extrabold text-indigo-600 shadow">
-                  PKR {p.price.toLocaleString()}
-                </span>
-                {p.variants.length === 0 && (
-                  <span className="absolute left-3 top-3 rounded-full bg-rose-500 px-3 py-1 text-xs font-bold text-white">Out of stock</span>
+                  <a className="btn s" href="#ask" style={{ width: "100%" }}
+                    onClick={() => { setProductId(p.id); setTimeout(() => nameRef.current?.focus(), 400); }}>
+                    Ask about this
+                  </a>
                 )}
               </div>
-              <div className="p-5">
-                <p className="text-lg font-bold text-slate-900">{p.title}</p>
-                {p.description && <p className="mt-1 line-clamp-2 text-sm text-slate-500">{p.description}</p>}
-                {p.variants.length > 0 && (
-                  <div className="mt-3 flex flex-wrap gap-1.5">
-                    {p.variants.map((v) => (
-                      <span key={v.id} className="rounded-full bg-indigo-50 px-2.5 py-1 text-xs font-semibold text-indigo-700">
-                        {v.size || "-"} / {v.colour || "-"}
-                      </span>
-                    ))}
-                  </div>
-                )}
-                <button className="mt-4 w-full rounded-xl py-3 text-sm" onClick={() => setOpenId(p.id)}>
-                  💬 Message seller
-                </button>
-              </div>
-            </div>
-          ))}
-        </div>
+            );
+          })}
+        </section>
 
-        <p className="mt-16 text-center text-xs text-slate-400">Powered by AIOOMS</p>
-      </main>
+        <form id="ask" onSubmit={send} className="card flex flex-col gap-3.5" style={{ background: "#DFFCF3" }}>
+          <div>
+            <h2 className="h2">{asked ? `Ask ${shop.shop_name} about ${asked.title}` : `Ask ${shop.shop_name} a question`}</h2>
+            <p className="mut mb-0 mt-0.5 text-sm">The seller replies here. Tap My chat to read the answer.</p>
+          </div>
+          {asked && (
+            <button type="button" className="btn s self-start" style={{ height: 32, fontSize: 13 }} onClick={() => setProductId(null)}>Not about this product</button>
+          )}
+          <div><label className="lbl" htmlFor="cn">Your name</label><input ref={nameRef} className="inp" id="cn" autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} required /></div>
+          <div><label className="lbl" htmlFor="cp">Phone or email (optional)</label><input className="inp" id="cp" autoComplete="tel" placeholder="03XX XXXXXXX" value={contact} onChange={(e) => setContact(e.target.value)} /></div>
+          <div><label className="lbl" htmlFor="cm">Message</label><textarea className="inp" id="cm" rows={3} style={{ resize: "none" }} placeholder="Is medium available in black?" value={text} onChange={(e) => setText(e.target.value)} required /></div>
+          <button className="btn p" style={{ height: 48 }} disabled={busy}><Icon name="chat" /> {busy ? "Sending..." : "Send message"}</button>
+        </form>
 
-      {openProduct && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/60 p-4 backdrop-blur-sm sm:items-center" onClick={() => setOpenId(null)}>
-          <form
-            onClick={(e) => e.stopPropagation()}
-            onSubmit={(e) => send(e, openProduct.id)}
-            className="w-full max-w-md space-y-3 rounded-3xl bg-white p-6 shadow-2xl"
-          >
-            <div className="flex items-start justify-between">
-              <div>
-                <p className="text-xs font-semibold uppercase tracking-wide text-indigo-500">Message seller</p>
-                <p className="text-xl font-extrabold text-slate-900">{openProduct.title}</p>
-              </div>
-              <button type="button" onClick={() => setOpenId(null)}
-                className="h-9 w-9 rounded-full bg-slate-100 p-0 text-slate-500 hover:bg-slate-200 hover:shadow-none">✕</button>
-            </div>
-            <input className={field} placeholder="Your name" value={name}
-              onChange={(e) => setName(e.target.value)} required />
-            <input className={field} placeholder="Phone or email (optional)" value={contact}
-              onChange={(e) => setContact(e.target.value)} />
-            <textarea className={field} rows={3} placeholder="e.g. Is medium available? Price kitne ka hai?"
-              value={text} onChange={(e) => setText(e.target.value)} required />
-            <button className="w-full rounded-xl py-3">Send message</button>
-          </form>
-        </div>
-      )}
+        <footer className="mut text-center text-[13px]">Shop powered by AIOOMS</footer>
+      </div>
 
       {chat.length > 0 && (
-        <div className="fixed bottom-6 right-4 z-40 w-[calc(100%-2rem)] max-w-sm">
+        <div className="fixed bottom-4 right-4 z-40 w-[calc(100%-2rem)] max-w-sm">
           {chatOpen && (
-            <div className="mb-2 overflow-hidden rounded-2xl bg-white shadow-2xl">
-              <div className="max-h-72 space-y-2 overflow-y-auto bg-slate-50 p-3">
+            <div className="gl mb-2 overflow-hidden">
+              <div className="flex max-h-72 flex-col gap-2 overflow-y-auto p-3" role="log" aria-label="Your conversation">
                 {chat.map((m, i) => (
-                  <div key={i} className={`flex ${m.direction === "in" ? "justify-end" : "justify-start"}`}>
-                    <p className={`max-w-[80%] rounded-2xl px-3 py-2 text-sm ${m.direction === "in" ? "bg-indigo-600 text-white" : "bg-white text-slate-800 shadow-sm"}`}>
-                      {m.text}
-                    </p>
-                  </div>
+                  <p key={i} className="m-0 max-w-[82%] px-3.5 py-2.5 text-[15px] leading-[22px]"
+                    style={m.direction === "in"
+                      ? { alignSelf: "flex-end", background: "linear-gradient(180deg,#5873B3,#4D67A5)", color: "#fff", borderRadius: "20px 20px 6px 20px" }
+                      : { alignSelf: "flex-start", background: "#DFFCF3", borderRadius: "20px 20px 20px 6px" }}>
+                    {m.text}
+                  </p>
                 ))}
               </div>
-              <div className="flex gap-2 border-t p-2">
-                <input className={`${field} min-w-0 flex-1`} placeholder="Write a message..." value={followUp}
+              <div className="flex gap-2 border-t border-[rgba(2,31,40,.14)] p-2">
+                <label className="sr" htmlFor="fu">Write a message</label>
+                <input className="inp" id="fu" style={{ height: 40 }} placeholder="Write a message..." value={followUp}
                   onChange={(e) => setFollowUp(e.target.value)} onKeyDown={(e) => e.key === "Enter" && sendFollowUp()} />
-                <button className="rounded-xl px-4 text-sm" onClick={sendFollowUp}>Send</button>
+                <button type="button" className="btn p" style={{ height: 40 }} onClick={sendFollowUp}>Send</button>
               </div>
             </div>
           )}
-          <button className="ml-auto block rounded-full px-5 py-3 text-sm shadow-xl" onClick={() => setChatOpen(!chatOpen)}>
-            💬 My chat{chat[chat.length - 1].direction === "out" ? " (new reply)" : ""}
-          </button>
+          <div className="flex justify-end">
+            <button type="button" className="btn p" aria-expanded={chatOpen} onClick={() => setChatOpen(!chatOpen)}>
+              <Icon name="chat" /> My chat{chat[chat.length - 1].direction === "out" ? " (new reply)" : ""}
+            </button>
+          </div>
         </div>
       )}
 
-      {status && (
-        <div className={`fixed bottom-6 left-1/2 z-50 -translate-x-1/2 rounded-full px-6 py-3 text-sm font-semibold text-white shadow-xl ${ok ? "bg-emerald-600" : "bg-rose-600"}`}>
-          {ok ? "✓ " : ""}{status}
+      {toast && (
+        <div role="status" className="fixed bottom-20 left-1/2 z-50 -translate-x-1/2 rounded-full px-6 py-3 text-sm font-semibold shadow-xl"
+          style={{ background: toast.ok ? "#00B5B5" : "#F44D78", color: "#021F28" }}>
+          {toast.text}
         </div>
       )}
     </div>
@@ -271,7 +211,7 @@ function ShopView() {
 
 export default function ShopPage() {
   return (
-    <Suspense fallback={<main className="p-8 text-slate-400">Loading shop...</main>}>
+    <Suspense fallback={<div className="app min-h-screen p-8"><p className="mut">Loading shop...</p></div>}>
       <ShopView />
     </Suspense>
   );

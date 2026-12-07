@@ -2,36 +2,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Shell from "@/components/Shell";
-import {
-  InboxMessage,
-  Order,
-  Product,
-  createOrder,
-  listMessages,
-  listOrders,
-  listProducts,
-  replyMessage,
-  setOrderStatus,
-  setTracking,
-  simulateMessage,
-} from "@/lib/api";
+import Icon from "@/components/Icon";
+import { InboxMessage, Product, createOrder, listMessages, listProducts, replyMessage, simulateMessage } from "@/lib/api";
+import { ago, clock } from "@/lib/time";
+import { money } from "@/lib/ui";
 
-const channelStyle: Record<string, string> = {
-  shop: "bg-emerald-500/10 text-emerald-600",
-  facebook: "bg-[#1877F2]/10 text-[#1877F2]",
-  instagram: "bg-gradient-to-r from-fuchsia-500 to-orange-400 text-white",
-};
-
-const statusStyle: Record<string, string> = {
-  Pending: "bg-amber-100 text-amber-700",
-  Confirmed: "bg-sky-100 text-sky-700",
-  Dispatched: "bg-indigo-100 text-indigo-700",
-  Delivered: "bg-emerald-100 text-emerald-700",
-  Returned: "bg-orange-100 text-orange-700",
-  Cancelled: "bg-rose-100 text-rose-700",
-};
-
-const avatarColors = ["from-indigo-500 to-violet-500", "from-sky-500 to-cyan-400", "from-emerald-500 to-teal-400", "from-rose-500 to-orange-400", "from-fuchsia-500 to-pink-400"];
+const channelName: Record<string, string> = { instagram: "Instagram", facebook: "Facebook", shop: "Shop page" };
+const FILTERS = ["all", "instagram", "facebook", "shop"] as const;
 
 const QUICK_REPLIES = [
   "Ji, available hai. COD bhi available hai.",
@@ -40,70 +17,44 @@ const QUICK_REPLIES = [
   "Aapka order dispatch ho gaya hai, tracking number jald share karta hoon.",
 ];
 
-function printSlip(o: Order) {
-  const esc = (t: string | number) => String(t).replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
-  const w = window.open("", "_blank", "width=480,height=640");
-  if (!w) return;
-  w.document.write(`<title>Order #${o.id}</title><body style="font-family:sans-serif;padding:24px">
-    <h2>Order #${o.id}</h2>
-    <p><b>${esc(o.customer_name)}</b><br>${esc(o.customer_contact || "-")}<br>${esc(o.address || "No address")}</p>
-    <p>${esc(o.product_title)} (${esc(o.variant_label)}) &times; ${esc(o.quantity)}</p>
-    <h3>Cash to collect: PKR ${esc(o.total)}</h3>
-    ${o.courier || o.tracking_number ? `<p>${esc(o.courier)} ${esc(o.tracking_number)}</p>` : ""}</body>`);
-  w.document.close();
-  w.print();
-}
-
 type Thread = { key: string; name: string; channel: string; msgs: InboxMessage[]; last: InboxMessage };
+type OrderDraft = { forId: number; variantId: number; qty: number; phone: string; address: string };
 
-function Avatar({ name, size = "h-12 w-12" }: { name: string; size?: string }) {
-  return (
-    <div className={`${size} flex shrink-0 items-center justify-center rounded-full bg-gradient-to-br ${avatarColors[name.length % avatarColors.length]} font-bold text-white shadow`}>
-      {name.slice(0, 1).toUpperCase()}
-    </div>
-  );
-}
+const label = (v: { size: string; colour: string }) => `${v.size || "-"} / ${v.colour || "-"}`;
+const chipStyle = (on: boolean) => ({ height: 32, border: on ? 0 : "1px solid #6B7B81", background: on ? "#4D67A5" : "#fff", color: on ? "#fff" : "#021F28", cursor: "pointer" });
 
 export default function InboxPage() {
   const router = useRouter();
   const [messages, setMessages] = useState<InboxMessage[]>([]);
-  const [orders, setOrders] = useState<Order[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
   const [error, setError] = useState("");
-  const [tab, setTab] = useState<"chats" | "orders">("chats");
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
+  const [mobileOpen, setMobileOpen] = useState(false);
+  const [filter, setFilter] = useState<(typeof FILTERS)[number]>("all");
+  const [onlyWaiting, setOnlyWaiting] = useState(false);
   const [draft, setDraft] = useState("");
-  const [search, setSearch] = useState("");
-  const [orderFor, setOrderFor] = useState<number | null>(null);
-  const [variantId, setVariantId] = useState(0);
-  const [qty, setQty] = useState(1);
-  const [productId, setProductId] = useState(0);
-  const [phone, setPhone] = useState("");
-  const [address, setAddress] = useState("");
-  const [onlyUnanswered, setOnlyUnanswered] = useState(false);
+  const [targetId, setTargetId] = useState<number | null>(null);
+  const [orderDraft, setOrderDraft] = useState<OrderDraft | null>(null);
   const [showDemo, setShowDemo] = useState(false);
   const [sim, setSim] = useState({ customer_name: "", channel: "facebook", text: "", product_id: 0 });
   const boxRef = useRef<HTMLDivElement>(null);
 
-  const handleError = useCallback(
-    (err: unknown) => {
-      const msg = (err as Error).message;
-      if (msg === "UNAUTHORIZED") router.replace("/login");
-      else setError(msg);
-    },
-    [router]
-  );
+  const fail = useCallback((err: unknown) => {
+    const m = (err as Error).message;
+    if (m === "UNAUTHORIZED") router.replace("/login");
+    else setError(m);
+  }, [router]);
 
-  const load = useCallback(async () => {
-    try {
-      const [m, o, p] = await Promise.all([listMessages(), listOrders(), listProducts()]);
-      setMessages(m);
-      setOrders(o);
-      setProducts(p);
-    } catch (err) {
-      handleError(err);
-    }
-  }, [handleError]);
+  const load = useCallback(
+    () =>
+      Promise.all([listMessages(), listProducts()])
+        .then(([m, p]) => {
+          setMessages(m);
+          setProducts(p);
+        })
+        .catch(fail),
+    [fail]
+  );
 
   useEffect(() => {
     if (!localStorage.getItem("token")) {
@@ -121,7 +72,7 @@ export default function InboxPage() {
       await fn();
       await load();
     } catch (err) {
-      handleError(err);
+      fail(err);
     }
   }
 
@@ -129,34 +80,38 @@ export default function InboxPage() {
     const map = new Map<string, Thread>();
     [...messages].sort((a, b) => a.id - b.id).forEach((m) => {
       const key = `${m.channel}|${m.thread}`;
-      let t = map.get(key);
-      if (!t) {
-        t = { key, name: m.customer_name, channel: m.channel, msgs: [], last: m };
-        map.set(key, t);
-      }
+      const t = map.get(key) ?? { key, name: m.customer_name, channel: m.channel, msgs: [], last: m };
       t.msgs.push(m);
       t.last = m;
+      map.set(key, t);
     });
     return Array.from(map.values()).sort((a, b) => b.last.id - a.last.id);
   }, [messages]);
 
-  useEffect(() => {
-    if (selectedKey === null && threads.length > 0 && typeof window !== "undefined" && window.innerWidth >= 768) {
-      setSelectedKey(threads[0].key);
-    }
-  }, [threads, selectedKey]);
-
-  const current = threads.find((t) => t.key === selectedKey) ?? null;
-  const shownThreads = threads.filter(
-    (t) => t.name.toLowerCase().includes(search.toLowerCase()) && (!onlyUnanswered || t.last.direction === "in")
-  );
-  const unanswered = threads.filter((t) => t.last.direction === "in").length;
-  const orderProduct = products.find((p) => p.id === productId);
-  const lastIncoming = current ? [...current.msgs].reverse().find((m) => m.direction === "in") : undefined;
+  const waiting = threads.filter((t) => t.last.direction === "in").length;
+  const shown = threads.filter((t) => (filter === "all" || t.channel === filter) && (!onlyWaiting || t.last.direction === "in"));
+  const current = threads.find((t) => t.key === selectedKey) ?? threads[0] ?? null;
+  const incoming = current?.msgs.filter((m) => m.direction === "in") ?? [];
+  const lastIncoming = incoming[incoming.length - 1];
+  const target = incoming.find((m) => m.id === targetId) ?? lastIncoming;
+  const asking = [...(current?.msgs ?? [])].reverse().find((m) => m.product)?.product ?? null;
+  const askingProduct = products.find((p) => p.id === asking?.id);
 
   useEffect(() => {
     if (boxRef.current) boxRef.current.scrollTop = boxRef.current.scrollHeight;
-  }, [selectedKey, current?.msgs.length]);
+  }, [current?.key, current?.msgs.length]);
+
+  // Every size/colour across the catalogue, so a chat with no product tag can still become an order.
+  const variants = products.flatMap((p) => p.variants.map((v) => ({ ...v, id: v.id!, product: p })));
+  const firstOk = (pid?: number) => variants.find((v) => v.stock > 0 && (pid === undefined || v.product.id === pid)) ?? variants.find((v) => v.stock > 0);
+  const o: OrderDraft | null = !target ? null
+    : orderDraft?.forId === target.id ? orderDraft
+    : { forId: target.id, variantId: firstOk(target.product?.id)?.id ?? 0, qty: 1, phone: target.customer_contact, address: "" };
+  const chosen = variants.find((v) => v.id === o?.variantId);
+  const qty = Math.max(1, o?.qty ?? 1);
+  const total = (chosen?.product.price ?? 0) * qty;
+  const tooMany = !!chosen && qty > chosen.stock;
+  const edit = (p: Partial<OrderDraft>) => o && setOrderDraft({ ...o, ...p });
 
   function sendReply() {
     const t = draft.trim();
@@ -167,293 +122,217 @@ export default function InboxPage() {
     });
   }
 
-  const incoming = messages.filter((m) => m.direction === "in").length;
-  const pending = orders.filter((o) => o.status === "Pending").length;
-  const field = "rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm";
-
-  const stats = [
-    { label: "Customer messages", value: incoming, grad: "from-indigo-500 to-violet-500" },
-    { label: "Total orders", value: orders.length, grad: "from-sky-500 to-cyan-400" },
-    { label: "Pending orders", value: pending, grad: "from-amber-500 to-orange-400" },
+  const quick = [
+    ...(askingProduct
+      ? [`${askingProduct.title}: ${money(askingProduct.price)}. ${askingProduct.variants.filter((v) => v.stock > 0).map(label).join(", ") || "Out of stock"} available. COD available.`]
+      : []),
+    ...QUICK_REPLIES,
   ];
 
-  const tabBtn = (active: boolean) =>
-    `rounded-full px-5 py-2 text-sm font-semibold hover:shadow-none ${
-      active ? "" : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50 hover:text-slate-900"
-    }`;
-
   return (
-    <Shell title="Inbox & Orders" subtitle="Every customer gets their own chat">
-      {error && <p className="mb-4 rounded-xl bg-rose-50 p-3 text-sm text-rose-600">{error}</p>}
-
-      <div className="mb-6 grid gap-4 sm:grid-cols-3">
-        {stats.map((s) => (
-          <div key={s.label} className={`rounded-2xl bg-gradient-to-br ${s.grad} p-4 text-white shadow-lg shadow-indigo-500/10`}>
-            <p className="text-sm text-white/80">{s.label}</p>
-            <p className="text-3xl font-extrabold">{s.value}</p>
-          </div>
-        ))}
-      </div>
-
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex gap-2">
-          <button className={tabBtn(tab === "chats")} onClick={() => setTab("chats")}>💬 Chats ({threads.length})</button>
-          <button className={tabBtn(tab === "orders")} onClick={() => setTab("orders")}>🧾 Orders ({orders.length})</button>
-          <button className={tabBtn(onlyUnanswered)} onClick={() => { setTab("chats"); setOnlyUnanswered(!onlyUnanswered); }}>
-            🔔 Needs reply ({unanswered})
-          </button>
-        </div>
-        <button
-          className="rounded-full border-indigo-300 bg-indigo-50 px-4 py-2 text-sm text-indigo-700 hover:bg-indigo-100 hover:text-indigo-800 hover:shadow-none"
-          onClick={() => setShowDemo(!showDemo)}
-        >
-          {showDemo ? "Close demo" : "＋ Simulate message"}
-        </button>
-      </div>
-
-      {showDemo && (
-        <form
-          className="mb-4 space-y-3 rounded-2xl border border-dashed border-indigo-300 bg-indigo-50/60 p-5"
-          onSubmit={(e) => {
-            e.preventDefault();
-            act(async () => {
-              await simulateMessage({ ...sim, product_id: sim.product_id || null });
-              setSim({ ...sim, text: "" });
-              setSelectedKey(`${sim.channel}|${sim.customer_name}`);
-              setTab("chats");
-            });
-          }}
-        >
-          <p className="font-bold text-indigo-700">Demo: simulate a Facebook / Instagram message</p>
-          <div className="grid gap-3 sm:grid-cols-3">
-            <input className={field} placeholder="Customer name" value={sim.customer_name}
-              onChange={(e) => setSim({ ...sim, customer_name: e.target.value })} required />
-            <select className={field} value={sim.channel} onChange={(e) => setSim({ ...sim, channel: e.target.value })}>
-              <option value="facebook">Facebook</option>
-              <option value="instagram">Instagram</option>
-            </select>
-            <select className={field} value={sim.product_id} onChange={(e) => setSim({ ...sim, product_id: Number(e.target.value) })}>
-              <option value={0}>No product</option>
-              {products.map((p) => (
-                <option key={p.id} value={p.id}>{p.title}</option>
-              ))}
-            </select>
-          </div>
-          <input className={`${field} w-full`} placeholder="Message, e.g. medium available hai? kitne ka?"
-            value={sim.text} onChange={(e) => setSim({ ...sim, text: e.target.value })} required />
-          <button className="rounded-xl px-5 py-2.5 text-sm">Add message</button>
-        </form>
-      )}
-
-      {tab === "chats" && (
-        <div className="flex h-[calc(100vh-20rem)] min-h-[520px] overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-lg shadow-indigo-500/5">
-          <div className={`${selectedKey ? "hidden md:flex" : "flex"} w-full flex-col border-r border-slate-200 md:w-80 md:shrink-0`}>
-            <div className="border-b border-slate-100 p-3">
-              <input className={`${field} w-full rounded-full bg-slate-50`} placeholder="🔍 Search chats"
-                value={search} onChange={(e) => setSearch(e.target.value)} />
+    <Shell flush>
+      <div className="flex min-h-[calc(100vh-24px)] flex-1 flex-wrap items-stretch overflow-hidden rounded-[28px] bg-white/85"
+        style={{ boxShadow: "0 0 0 1px rgba(2,31,40,.06),0 30px 60px -28px rgba(2,31,40,.35),inset 0 1px 0 #fff" }}>
+        {/* Conversations */}
+        <section aria-label="Conversations" className={`flex min-w-0 flex-[0_0_320px] flex-col border-r border-[rgba(2,31,40,.14)] max-md:flex-[1_1_100%] ${mobileOpen ? "max-md:hidden" : ""}`}>
+          <div className="flex items-start justify-between gap-2 px-5 pb-3 pt-6">
+            <div>
+              <h1 className="m-0 text-2xl font-bold leading-[30px]">Inbox</h1>
+              <p className="mut m-0 mt-0.5 text-[13px]">All channels, newest first</p>
             </div>
-            <div className="flex-1 overflow-y-auto">
-              {shownThreads.length === 0 && (
-                <p className="p-8 text-center text-sm text-slate-400">No chats yet. Customer messages will appear here.</p>
-              )}
-              {shownThreads.map((t) => (
-                <button
-                  key={t.key}
-                  onClick={() => setSelectedKey(t.key)}
-                  className={`flex w-full items-center gap-3 rounded-none border-0 border-b border-slate-100 px-4 py-3 text-left font-normal hover:translate-y-0 hover:shadow-none ${
-                    t.key === selectedKey ? "bg-indigo-50 text-slate-900 hover:bg-indigo-50" : "bg-white text-slate-800 hover:bg-slate-50"
-                  }`}
-                >
-                  <Avatar name={t.name} />
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center justify-between gap-2">
-                      <p className="truncate font-bold">{t.last.direction === "in" && <span className="mr-1.5 inline-block h-2.5 w-2.5 rounded-full bg-rose-500" title="Needs reply" />}{t.name}</p>
-                      <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold capitalize ${channelStyle[t.channel] ?? "bg-slate-100 text-slate-600"}`}>{t.channel}</span>
-                    </div>
-                    <p className="truncate text-sm text-slate-500">
-                      {t.last.direction === "out" ? "You: " : ""}{t.last.text}
-                    </p>
-                  </div>
-                </button>
-              ))}
-            </div>
+            <button type="button" className="btn s" style={{ height: 32, padding: "0 12px", fontSize: 13 }} onClick={() => setShowDemo(!showDemo)}>
+              {showDemo ? "Close" : "Simulate"}
+            </button>
           </div>
 
-          <div className={`${selectedKey ? "flex" : "hidden md:flex"} min-w-0 flex-1 flex-col bg-slate-50`}>
-            {!current ? (
-              <div className="flex flex-1 flex-col items-center justify-center text-slate-400">
-                <p className="text-6xl">💬</p>
-                <p className="mt-3">Select a chat to start replying</p>
+          {showDemo && (
+            <form className="mx-5 mb-3 flex flex-col gap-2 rounded-2xl bg-[#DFFCF3] p-3"
+              onSubmit={(e) => {
+                e.preventDefault();
+                act(async () => {
+                  await simulateMessage({ ...sim, product_id: sim.product_id || null });
+                  setSelectedKey(`${sim.channel}|${sim.customer_name}`);
+                  setSim({ ...sim, text: "" });
+                });
+              }}>
+              <p className="m-0 text-[13px] font-semibold">Demo: simulate a Facebook or Instagram message</p>
+              <label className="sr" htmlFor="sn">Customer name</label>
+              <input className="inp" id="sn" style={{ height: 38 }} placeholder="Customer name" value={sim.customer_name} onChange={(e) => setSim({ ...sim, customer_name: e.target.value })} required />
+              <div className="flex gap-2">
+                <label className="sr" htmlFor="sc">Channel</label>
+                <select className="inp" id="sc" style={{ height: 38 }} value={sim.channel} onChange={(e) => setSim({ ...sim, channel: e.target.value })}>
+                  <option value="facebook">Facebook</option><option value="instagram">Instagram</option>
+                </select>
+                <label className="sr" htmlFor="sp">Product</label>
+                <select className="inp" id="sp" style={{ height: 38 }} value={sim.product_id} onChange={(e) => setSim({ ...sim, product_id: Number(e.target.value) })}>
+                  <option value={0}>No product</option>
+                  {products.map((p) => <option key={p.id} value={p.id}>{p.title}</option>)}
+                </select>
               </div>
-            ) : (
-              <>
-                <div className="flex items-center gap-3 border-b border-slate-200 bg-white px-4 py-3">
-                  <button
-                    className="rounded-full bg-slate-100 px-3 py-1 text-slate-600 hover:bg-slate-200 hover:shadow-none md:hidden"
-                    onClick={() => setSelectedKey(null)}
-                  >
-                    ←
-                  </button>
-                  <Avatar name={current.name} size="h-10 w-10" />
-                  <div>
-                    <p className="font-bold text-slate-900">{current.name}</p>
-                    <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold capitalize ${channelStyle[current.channel] ?? "bg-slate-100 text-slate-600"}`}>{current.channel}</span>
-                  </div>
-                </div>
-
-                <div ref={boxRef} className="flex-1 space-y-3 overflow-y-auto p-4">
-                  {current.msgs.map((m) => {
-                    const out = m.direction === "out";
-                    return (
-                      <div key={m.id} className={`flex ${out ? "justify-end" : "justify-start"}`}>
-                        <div className={`max-w-[80%] ${out ? "items-end" : "items-start"} flex flex-col`}>
-                          {m.product && (
-                            <span className="mb-1 rounded-full bg-white px-2.5 py-0.5 text-[11px] font-semibold text-slate-500 shadow-sm">
-                              🛍 {m.product.title}
-                            </span>
-                          )}
-                          <div className={`rounded-2xl px-4 py-2.5 text-sm shadow-sm ${
-                            out ? "rounded-br-sm bg-gradient-to-br from-indigo-600 to-violet-600 text-white" : "rounded-bl-sm bg-white text-slate-800"
-                          }`}>
-                            {m.text}
-                          </div>
-                          {!out && (
-                            <button
-                              className="mt-1 rounded-full bg-emerald-100 px-3 py-1 text-xs text-emerald-700 hover:bg-emerald-200 hover:text-emerald-800 hover:shadow-none"
-                              onClick={() => {
-                                const pid = m.product?.id ?? products[0]?.id ?? 0;
-                                setOrderFor(orderFor === m.id ? null : m.id);
-                                setProductId(pid);
-                                setVariantId(products.find((p) => p.id === pid)?.variants[0]?.id ?? 0);
-                                setQty(1);
-                                setPhone(m.customer_contact);
-                                setAddress("");
-                              }}
-                            >
-                              🧾 Make order
-                            </button>
-                          )}
-                          {orderFor === m.id && (
-                            <div className="mt-2 flex flex-wrap gap-2 rounded-2xl border border-emerald-200 bg-emerald-50 p-3">
-                              <select className={`${field} w-full`} value={productId}
-                                onChange={(e) => {
-                                  const pid = Number(e.target.value);
-                                  setProductId(pid);
-                                  setVariantId(products.find((p) => p.id === pid)?.variants[0]?.id ?? 0);
-                                }}>
-                                {products.map((p) => (
-                                  <option key={p.id} value={p.id}>{p.title}</option>
-                                ))}
-                              </select>
-                              <select className={`${field} min-w-0 flex-1`} value={variantId}
-                                onChange={(e) => setVariantId(Number(e.target.value))}>
-                                {(orderProduct?.variants ?? []).map((v) => (
-                                  <option key={v.id} value={v.id}>
-                                    {v.size || "-"} / {v.colour || "-"} ({v.stock} in stock)
-                                  </option>
-                                ))}
-                              </select>
-                              <input className={`${field} w-20`} type="number" min={1} value={qty}
-                                onChange={(e) => setQty(Number(e.target.value))} />
-                              <input className={`${field} min-w-0 flex-1`} placeholder="Customer phone" value={phone}
-                                onChange={(e) => setPhone(e.target.value)} />
-                              <input className={`${field} w-full`} placeholder="Delivery address" value={address}
-                                onChange={(e) => setAddress(e.target.value)} />
-                              <button className="rounded-xl bg-emerald-600 px-4 text-sm hover:bg-emerald-700" disabled={!variantId}
-                                onClick={() =>
-                                  act(async () => {
-                                    await createOrder({ message_id: m.id, variant_id: variantId, quantity: qty, phone, address });
-                                    setOrderFor(null);
-                                  })
-                                }>
-                                Create order
-                              </button>
-                            </div>
-                          )}
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-
-                <div className="flex gap-2 overflow-x-auto border-t border-slate-200 bg-white px-3 pt-2">
-                  {[
-                    ...(lastIncoming?.product
-                      ? [`${lastIncoming.product.title}: PKR ${products.find((p) => p.id === lastIncoming.product!.id)?.price ?? ""}. ${
-                          lastIncoming.product.variants.filter((v) => v.stock > 0).map((v) => `${v.size || "-"}/${v.colour || "-"}`).join(", ") || "Out of stock"
-                        } available. COD available.`]
-                      : []),
-                    ...QUICK_REPLIES,
-                  ].map((t) => (
-                    <button key={t} type="button" onClick={() => setDraft(t)}
-                      className="shrink-0 rounded-full bg-slate-100 px-3 py-1 text-xs font-normal text-slate-600 hover:bg-slate-200 hover:shadow-none">
-                      {t.length > 34 ? t.slice(0, 34) + "…" : t}
-                    </button>
-                  ))}
-                </div>
-                <div className="flex gap-2 bg-white p-3">
-                  <input
-                    className={`${field} min-w-0 flex-1 rounded-full`}
-                    placeholder={lastIncoming ? `Reply to ${current.name}...` : "No customer message to reply to"}
-                    value={draft}
-                    disabled={!lastIncoming}
-                    onChange={(e) => setDraft(e.target.value)}
-                    onKeyDown={(e) => { if (e.key === "Enter") sendReply(); }}
-                  />
-                  <button className="rounded-full px-6" disabled={!lastIncoming || !draft.trim()} onClick={sendReply}>Send ➤</button>
-                </div>
-              </>
-            )}
-          </div>
-        </div>
-      )}
-
-      {tab === "orders" && (
-        <div>
-          {orders.length === 0 && (
-            <div className="rounded-2xl border border-slate-200 bg-white p-12 text-center text-slate-400 shadow-sm">
-              <p className="text-4xl">🛍</p>
-              <p className="mt-2">No orders yet. Open a chat and use "Make order".</p>
-            </div>
+              <label className="sr" htmlFor="sm">Message</label>
+              <input className="inp" id="sm" style={{ height: 38 }} placeholder="e.g. medium available hai? kitne ka?" value={sim.text} onChange={(e) => setSim({ ...sim, text: e.target.value })} required />
+              <button className="btn p" style={{ height: 38 }}>Add message</button>
+            </form>
           )}
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {orders.map((o) => (
-              <div key={o.id} className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm transition hover:shadow-md">
-                <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
-                    <p className="truncate font-bold text-slate-900">{o.customer_name}</p>
-                    <p className="truncate text-sm text-slate-500">{o.product_title}</p>
+
+          <div className="flex flex-wrap gap-2 px-5 pb-4" role="group" aria-label="Filter chats">
+            {FILTERS.map((f) => (
+              <button key={f} type="button" className="chip" aria-pressed={filter === f} style={chipStyle(filter === f)} onClick={() => setFilter(f)}>
+                {f === "all" ? "All" : channelName[f]}
+              </button>
+            ))}
+            <button type="button" className="chip" aria-pressed={onlyWaiting} style={chipStyle(onlyWaiting)} onClick={() => setOnlyWaiting(!onlyWaiting)}>
+              Needs reply {waiting}
+            </button>
+          </div>
+
+          <div className="flex-1 overflow-y-auto">
+            {shown.length === 0 && <p className="mut px-5 py-8 text-center text-sm">{threads.length ? "No chats match this filter." : "No chats yet. Customer messages will appear here."}</p>}
+            {shown.map((t, i) => {
+              const on = t.key === current?.key;
+              const wait = t.last.direction === "in";
+              return (
+                <button key={t.key} type="button" aria-current={on ? "true" : undefined}
+                  className="flex w-full gap-3 px-5 py-3.5 text-left"
+                  style={{ background: on ? "#DFFCF3" : "transparent", color: "#021F28", border: 0, borderTop: i ? "1px solid rgba(2,31,40,.08)" : 0, cursor: "pointer" }}
+                  onClick={() => { setSelectedKey(t.key); setMobileOpen(true); }}>
+                  <span className="flex h-10 w-10 flex-none items-center justify-center rounded-full font-semibold"
+                    style={{ background: on ? "#021F28" : "#DFFCF3", color: on ? "#DFFCF3" : "#021F28" }}>{t.name.slice(0, 1).toUpperCase()}</span>
+                  <span className="min-w-0 flex-1">
+                    <span className="flex justify-between gap-2"><strong className="truncate text-sm">{t.name}</strong><span className="mut text-xs">{ago(t.last.created_at)}</span></span>
+                    <span className={`block truncate text-sm ${wait ? "font-semibold" : "mut"}`}>{t.last.direction === "out" ? "You: " : ""}{t.last.text}</span>
+                    <span className="mt-1 flex items-center gap-2">
+                      <span className="chip" style={{ height: 20, background: "#fff", border: "1px solid #6B7B81" }}>{channelName[t.channel] ?? t.channel}</span>
+                      {wait && <><span className="h-2 w-2 rounded-full bg-[#F44D78]" aria-hidden="true" /><span className="sr">Needs reply</span></>}
+                    </span>
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+
+        {/* Conversation */}
+        <section aria-label={current ? `Conversation with ${current.name}` : "Conversation"} className={`flex min-w-0 flex-[1_1_380px] flex-col ${mobileOpen ? "" : "max-md:hidden"}`}>
+          {!current ? (
+            <div className="mut flex flex-1 flex-col items-center justify-center gap-2 p-10 text-center">
+              <Icon name="chat" size={40} />
+              <p className="m-0">Select a chat to start replying</p>
+            </div>
+          ) : (
+            <>
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[rgba(2,31,40,.14)] px-6 py-5">
+                <div className="flex items-center gap-3">
+                  <button type="button" className="btn s md:!hidden" style={{ height: 36, padding: "0 12px" }} onClick={() => setMobileOpen(false)} aria-label="Back to chats">
+                    <Icon name="back" size={18} />
+                  </button>
+                  <span className="flex h-10 w-10 items-center justify-center rounded-full bg-[#021F28] font-semibold text-[#DFFCF3]">{current.name.slice(0, 1).toUpperCase()}</span>
+                  <div>
+                    <div className="text-base font-semibold">{current.name}</div>
+                    <span className="chip" style={{ height: 20, background: "#fff", border: "1px solid #6B7B81" }}>{channelName[current.channel] ?? current.channel}</span>
                   </div>
-                  <span className={`shrink-0 rounded-full px-2.5 py-1 text-xs font-bold ${statusStyle[o.status] ?? "bg-slate-100 text-slate-600"}`}>{o.status}</span>
                 </div>
-                <p className="mt-2 text-sm text-slate-600">{o.variant_label} × {o.quantity}</p>
-                {(o.customer_contact || o.address) && (
-                  <p className="mt-1 text-xs text-slate-500">📞 {o.customer_contact || "-"} · 📍 {o.address || "no address"}</p>
-                )}
-                {["Dispatched", "Delivered"].includes(o.status) && (
-                  <div className="mt-2 flex gap-2">
-                    <input className={`${field} w-24 py-1.5`} placeholder="Courier" defaultValue={o.courier}
-                      onBlur={(e) => e.target.value !== o.courier && act(() => setTracking(o.id, e.target.value, o.tracking_number))} />
-                    <input className={`${field} min-w-0 flex-1 py-1.5`} placeholder="Tracking number" defaultValue={o.tracking_number}
-                      onBlur={(e) => e.target.value !== o.tracking_number && act(() => setTracking(o.id, o.courier, e.target.value))} />
+                {asking && (
+                  <div className="rounded-lg bg-[#DFFCF3] px-3 py-2 text-[13px]">
+                    <span className="mut">Asking about</span>
+                    <div className="text-sm font-semibold">{asking.title}{askingProduct ? ` · ${money(askingProduct.price)}` : ""}</div>
                   </div>
                 )}
-                <button className="mt-2 rounded-lg bg-slate-100 px-3 py-1 text-xs font-normal text-slate-600 hover:bg-slate-200 hover:shadow-none"
-                  onClick={() => printSlip(o)}>🖨 Print slip</button>
-                <div className="mt-3 flex items-center justify-between gap-2">
-                  <p className="text-lg font-extrabold text-indigo-600">PKR {o.total}</p>
-                  <select className={`${field} py-1.5`} value={o.status}
-                    onChange={(e) => act(() => setOrderStatus(o.id, e.target.value))}>
-                    {[o.status, ...o.next_statuses].map((s) => (
-                      <option key={s} value={s}>{s}</option>
-                    ))}
-                  </select>
+              </div>
+
+              {error && <p role="alert" className="m-0 bg-[#FFE4EB] px-6 py-2 text-sm">{error}</p>}
+
+              <div ref={boxRef} className="flex flex-1 flex-col gap-4 overflow-y-auto bg-white p-6" style={{ maxHeight: "calc(100vh - 330px)", minHeight: 240 }}>
+                {current.msgs.map((m) => {
+                  const out = m.direction === "out";
+                  const isTarget = !out && m.id === target?.id;
+                  return (
+                    <div key={m.id} className="max-w-[78%]" style={{ alignSelf: out ? "flex-end" : "flex-start" }}>
+                      <div role={out ? undefined : "button"} tabIndex={out ? undefined : 0} aria-label={out ? undefined : "Use this message for the order"}
+                        onClick={out ? undefined : () => setTargetId(m.id)}
+                        onKeyDown={out ? undefined : (e) => (e.key === "Enter" || e.key === " ") && setTargetId(m.id)}
+                        style={{
+                          padding: "12px 16px", fontSize: 15, lineHeight: "22px", cursor: out ? "default" : "pointer", whiteSpace: "pre-wrap", overflowWrap: "anywhere",
+                          ...(out
+                            ? { background: "linear-gradient(180deg,#5873B3,#4D67A5)", color: "#fff", boxShadow: "0 10px 20px -10px rgba(77,103,165,.8)", borderRadius: "20px 20px 6px 20px" }
+                            : { background: "#DFFCF3", borderRadius: "20px 20px 20px 6px", outline: isTarget ? "2px solid #4D67A5" : undefined, outlineOffset: 2 }),
+                        }}>
+                        {m.text}
+                      </div>
+                      <div className="mt-1 flex items-center gap-3" style={{ justifyContent: out ? "flex-end" : "flex-start" }}>
+                        <span className="mut text-xs">{clock(m.created_at)}</span>
+                        {isTarget && (
+                          <a href="#new-order" className="btn cta" style={{ height: 36, fontSize: 14 }}><Icon name="plus" size={18} /> Add to order</a>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              <div className="flex gap-2 overflow-x-auto border-t border-[rgba(2,31,40,.14)] px-6 pt-3">
+                {quick.map((t) => (
+                  <button key={t} type="button" className="chip" style={{ height: 28, border: "1px solid #6B7B81", background: "#fff", cursor: "pointer", fontWeight: 500 }} onClick={() => setDraft(t)}>
+                    {t.length > 34 ? t.slice(0, 34) + "…" : t}
+                  </button>
+                ))}
+              </div>
+              <div className="flex items-end gap-3 px-6 pb-4 pt-3">
+                <div className="flex-1">
+                  <label className="sr" htmlFor="msg">Reply to {current.name}</label>
+                  <textarea className="inp" id="msg" rows={2} style={{ resize: "none" }} disabled={!lastIncoming}
+                    placeholder={lastIncoming ? "Write a reply" : "No customer message to reply to"} value={draft}
+                    onChange={(e) => setDraft(e.target.value)}
+                    onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendReply(); } }} />
+                </div>
+                <button type="button" className="btn p" style={{ height: 48 }} disabled={!lastIncoming || !draft.trim()} onClick={sendReply}>Send</button>
+              </div>
+            </>
+          )}
+        </section>
+
+        {/* New order */}
+        {current && target && o && (
+          <aside id="new-order" aria-label="New order" className={`flex min-w-0 flex-[0_0_340px] flex-col gap-4 border-l border-[rgba(2,31,40,.14)] p-6 max-md:flex-[1_1_100%] ${mobileOpen ? "" : "max-md:hidden"}`}>
+            <form className="flex flex-col gap-4" onSubmit={(e) => {
+              e.preventDefault();
+              if (!chosen || tooMany) return;
+              act(async () => {
+                await createOrder({ message_id: target.id, variant_id: chosen.id, quantity: qty, phone: o.phone, address: o.address });
+                router.push("/orders");
+              });
+            }}>
+              <div>
+                <h2 className="h2">New order from chat</h2>
+                <p className="mut mb-0 mt-0.5 text-[13px]">Filled in from {current.name.split(" ")[0]}&apos;s message</p>
+              </div>
+              <div><label className="lbl" htmlFor="oc">Customer</label><input className="inp" id="oc" value={target.customer_name} readOnly aria-readonly="true" /></div>
+              <div><label className="lbl" htmlFor="op">Phone</label><input className="inp" id="op" type="tel" placeholder="03XX XXXXXXX" value={o.phone} onChange={(e) => edit({ phone: e.target.value })} /></div>
+              <div>
+                <label className="lbl" htmlFor="ov">Product and variant</label>
+                <select className="inp" id="ov" value={o.variantId} onChange={(e) => edit({ variantId: Number(e.target.value) })} required>
+                  {variants.length === 0 && <option value={0}>Add a product first</option>}
+                  {variants.map((v) => (
+                    <option key={v.id} value={v.id} disabled={v.stock === 0}>{v.product.title}: {label(v)} ({v.stock} in stock)</option>
+                  ))}
+                </select>
+              </div>
+              <div className="flex gap-3">
+                <div className="flex-1"><label className="lbl" htmlFor="oq">Quantity</label><input className="inp" id="oq" type="number" min={1} value={o.qty} onChange={(e) => edit({ qty: Number(e.target.value) })} /></div>
+                <div className="flex-1"><label className="lbl" htmlFor="or">Price (PKR)</label><input className="inp" id="or" value={chosen ? chosen.product.price.toLocaleString() : ""} readOnly aria-readonly="true" /></div>
+              </div>
+              <div><label className="lbl" htmlFor="oa">Delivery address</label><textarea className="inp" id="oa" rows={2} style={{ resize: "none" }} placeholder="Street, area, city" value={o.address} onChange={(e) => edit({ address: e.target.value })} /></div>
+              <div className="rounded-lg bg-[#DFFCF3] px-4 py-3 text-sm">
+                <div className="flex justify-between"><span>Cash on delivery</span><strong>{money(total)}</strong></div>
+                <div className="mut mt-1 text-[13px]">
+                  {!chosen ? "Pick a size or colour." : tooMany ? `Only ${chosen.stock} in stock.` : `${label(chosen)} stock goes from ${chosen.stock} to ${chosen.stock - qty}.`}
                 </div>
               </div>
-            ))}
-          </div>
-        </div>
-      )}
+              <button className="btn cta" style={{ height: 48 }} disabled={!chosen || tooMany}>Create order</button>
+            </form>
+          </aside>
+        )}
+      </div>
     </Shell>
   );
 }
