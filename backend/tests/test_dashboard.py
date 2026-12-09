@@ -36,11 +36,16 @@ def client():
     main.app.dependency_overrides.clear()
 
 
-def signup(client, email="a@test.com", shop="Rehan Boutique"):
+def signup(client, email="a@test.com", shop="Rehan Boutique", approve=True):
     r = client.post("/auth/register", json={
         "name": "Vendor", "email": email, "password": "secret123", "shop_name": shop})
     assert r.status_code == 201
     r = client.post("/auth/login", data={"username": email, "password": "secret123"})
+    if approve:  # new shops stay hidden until an admin approves them
+        db = TestingSession()
+        db.query(models.Vendor).filter_by(email=email).first().is_approved = True
+        db.commit()
+        db.close()
     return {"Authorization": "Bearer " + r.json()["access_token"]}
 
 
