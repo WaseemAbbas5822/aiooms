@@ -1,4 +1,4 @@
-﻿from datetime import datetime, timezone
+from datetime import datetime, timezone
 
 from sqlalchemy import Boolean, Column, DateTime, Float, ForeignKey, Integer, String
 from sqlalchemy.orm import relationship
@@ -21,6 +21,8 @@ class Vendor(Base):
     role = Column(String, default="vendor")  # vendor or admin
     is_active = Column(Boolean, default=True)
     is_approved = Column(Boolean, default=False)
+    plan = Column(String, default="free")  # free or standard
+    plan_request = Column(Boolean, default=False)  # the vendor asked for an upgrade
     token_version = Column(Integer, default=0)  # raised on password change; older login tokens stop working
     created_at = Column(DateTime(timezone=True), default=utcnow)
 

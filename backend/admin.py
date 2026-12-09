@@ -1,4 +1,4 @@
-﻿"""Platform admin: overview analytics and vendor list (counts only, no message text).
+"""Platform admin: overview analytics and vendor list (counts only, no message text).
 
 summarize_* functions are pure (no database calls) so they are easy to test.
 build_* functions load the rows and call them.
@@ -100,6 +100,8 @@ def summarize_vendors(vendors, products, orders, messages, connected_ids, search
                 "shop_slug": v.shop_slug,
                 "is_active": v.is_active is not False,
                 "is_approved": bool(v.is_approved),
+                "plan": v.plan or "free",
+                "plan_request": bool(v.plan_request),
                 "joined": v.created_at.isoformat() if v.created_at else None,
                 "products": n_products[v.id],
                 "orders": n_orders[v.id],

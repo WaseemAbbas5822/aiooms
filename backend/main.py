@@ -36,7 +36,8 @@ def add_missing_columns():
     new = [("messages", "chat_token", "VARCHAR"), ("orders", "address", "VARCHAR DEFAULT ''"),
            ("orders", "product_id", "INTEGER"), ("orders", "courier", "VARCHAR DEFAULT ''"),
            ("orders", "tracking_number", "VARCHAR DEFAULT ''"), ("messages", "mid", "VARCHAR"),
-           ("vendors", "token_version", "INTEGER DEFAULT 0")]
+           ("vendors", "token_version", "INTEGER DEFAULT 0"),
+           ("vendors", "plan", "VARCHAR DEFAULT 'free'"), ("vendors", "plan_request", "BOOLEAN DEFAULT 0")]
     with engine.begin() as c:
         for table, col, ddl in new:
             have = {r[1] for r in c.exec_driver_sql(f"PRAGMA table_info({table})")}
@@ -252,6 +253,8 @@ FREE_PRODUCT_LIMIT = 20  # shortcut: one free plan for everyone, no paid plans o
 
 
 def check_plan_limit(db: Session, vendor: models.Vendor, adding: int = 1) -> None:
+    if (vendor.plan or "free") != "free":
+        return
     have = db.query(models.Product).filter_by(vendor_id=vendor.id).count()
     if have + adding > FREE_PRODUCT_LIMIT:
         raise HTTPException(status_code=403, detail=(
@@ -391,6 +394,8 @@ def me(vendor: models.Vendor = Depends(current_vendor)):
         "shop_slug": vendor.shop_slug,
         "role": vendor.role or "vendor",
         "is_approved": bool(vendor.is_approved),
+        "plan": vendor.plan or "free",
+        "plan_request": bool(vendor.plan_request),
     }
 
 
@@ -881,6 +886,35 @@ def admin_vendors(
     db: Session = Depends(get_db),
 ):
     return admin.build_vendor_rows(db, search)
+
+
+@app.post("/plan/request")
+def request_upgrade(vendor: models.Vendor = Depends(current_vendor), db: Session = Depends(get_db)):
+    vendor.plan_request = True
+    db.commit()
+    return {"plan_request": True}
+
+
+class PlanIn(BaseModel):
+    plan: str
+
+
+@app.patch("/admin/vendors/{vendor_id}/plan")
+def admin_set_plan(
+    vendor_id: int,
+    data: PlanIn,
+    admin_user: models.Vendor = Depends(current_admin),
+    db: Session = Depends(get_db),
+):
+    target = db.get(models.Vendor, vendor_id)
+    if target is None:
+        raise HTTPException(status_code=404, detail="Vendor not found")
+    if data.plan not in ("free", "standard"):
+        raise HTTPException(status_code=400, detail="Plan must be free or standard")
+    target.plan = data.plan
+    target.plan_request = False
+    db.commit()
+    return {"id": target.id, "plan": target.plan}
 
 
 class ApprovedIn(BaseModel):

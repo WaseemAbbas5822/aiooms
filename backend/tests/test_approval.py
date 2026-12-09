@@ -45,3 +45,23 @@ def test_free_plan_limit_stops_the_21st_product(client):
     other = signup(client, "b@test.com", "Shop B")
     assert client.post("/products", headers=other, json={"title": "Item 0", "price": 10,
                        "variants": [{"size": "M", "colour": "", "stock": 1}]}).status_code == 201
+
+# TC-AP5
+def test_upgrade_request_then_admin_activation_lifts_the_limit(client):
+    admin = make_admin(client)
+    h = signup(client, "v@test.com", "Vendor Shop")
+
+    def body(i):
+        return {"title": f"Item {i}", "price": 10, "variants": [{"size": "M", "colour": "", "stock": 1}]}
+
+    for i in range(20):
+        assert client.post("/products", headers=h, json=body(i)).status_code == 201
+    assert client.post("/products", headers=h, json=body(21)).status_code == 403
+    assert client.post("/plan/request", headers=h).status_code == 200
+    assert client.get("/auth/me", headers=h).json()["plan_request"] is True
+    vid = vendor_id(client, h)
+    assert client.patch(f"/admin/vendors/{vid}/plan", headers=h, json={"plan": "standard"}).status_code == 403
+    assert client.patch(f"/admin/vendors/{vid}/plan", headers=admin, json={"plan": "standard"}).status_code == 200
+    assert client.post("/products", headers=h, json=body(21)).status_code == 201
+    me = client.get("/auth/me", headers=h).json()
+    assert me["plan"] == "standard" and me["plan_request"] is False
