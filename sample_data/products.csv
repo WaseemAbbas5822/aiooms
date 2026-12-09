@@ -1,0 +1,64 @@
+shop_email,title,price,size,colour,stock
+rehan@demo.pk,Engine Oil 4L,6500,4 litre,,12
+rehan@demo.pk,Brake Pads,3200,Front,,8
+rehan@demo.pk,Brake Pads,3200,Rear,,6
+rehan@demo.pk,brake pads,3400,Front,,2
+rehan@demo.pk,Air Filter,1500,,,15
+rehan@demo.pk,Car Shampoo,900,500 ml,,20
+rehan@demo.pk,Seat Covers,8500,,Black,4
+rehan@demo.pk,Seat Covers,8500,,Beige,3
+rehan@demo.pk,Wiper Blades,1200,22 inch,,10
+rehan.ali@demo.pk,Engine Oil 4L,6400,4 litre,,9
+rehan.ali@demo.pk,Spark Plugs,800,Pack of 4,,25
+rehan.ali@demo.pk,Car Perfume,600,,Lemon,30
+rehan.ali@demo.pk,Car Perfume,600,,lemon,5
+rehan.ali@demo.pk,Dash Cam,12500,,,3
+rehan.ali@demo.pk,Tyre Inflator,7000,,,4
+rehan.ali@demo.pk,Floor Mats,3500,,Black,6
+sara@demo.pk,Lawn Suit,4500,M,Blue,5
+sara@demo.pk,Lawn Suit,4500,L,Blue,3
+sara@demo.pk,lawn suit,4500,XL,Blue,2
+sara@demo.pk,Lawn  Suit ,4800,S,Blue,4
+sara@demo.pk,Silk Shawl,1200,,Grey,6
+sara@demo.pk,Silk Shawl,1200,,Grey,2
+sara@demo.pk,Cotton Kurta,2500,M,White,7
+sara@demo.pk,Cotton Kurta,2500,L,White,5
+sara@demo.pk,Chiffon Dupatta,1800,,Pink,9
+sara@demo.pk,Embroidered Suit,9500,M,Maroon,2
+sara@demo.pk,Khussa,2200,7,Gold,4
+sara.malik@demo.pk,Lawn Suit,4300,M,Green,6
+sara.malik@demo.pk,Lawn Suit,4300,L,Green,4
+sara.malik@demo.pk,Cotton Kurta,2400,M,Black,8
+sara.malik@demo.pk,Printed Scarf,950,,Red,12
+sara.malik@demo.pk,Kids Frock,2800,3-4 yrs,Yellow,5
+sara.malik@demo.pk,Handbag,3900,,Tan,3
+naseem@demo.pk,Basmati Rice 5kg,2400,5 kg,,30
+naseem@demo.pk,Cooking Oil 5L,3100,5 litre,,18
+naseem@demo.pk,Sugar 1kg,160,1 kg,,50
+naseem@demo.pk,Tea 950g,1450,950 g,,22
+naseem@demo.pk,Tea 950g,1450,950 g,,3
+naseem@demo.pk,Dates 1kg,1200,1 kg,,15
+naseem@demo.pk,Flour 10kg,1350,10 kg,,25
+naseem.a@demo.pk,Basmati Rice 5kg,2350,5 kg,,20
+naseem.a@demo.pk,Daal Chana 1kg,380,1 kg,,40
+naseem.a@demo.pk,Honey 500g,1600,500 g,,10
+naseem.a@demo.pk,Green Tea,700,25 bags,,14
+naseem.a@demo.pk,Ketchup,450,800 g,,16
+naseem.a@demo.pk,Biscuits Pack,250,Pack of 6,,35
+ali@demo.pk,Running Shoes,6500,42,Black,4
+ali@demo.pk,Running Shoes,6500,43,Black,3
+ali@demo.pk,Running Shoes,6500,42,White,2
+ali@demo.pk,Peshawari Chappal,3500,9,Brown,6
+ali@demo.pk,peshawari chappal,3500,10,Brown,5
+ali@demo.pk,Slippers,900,9,Blue,20
+ali@demo.pk,Formal Shoes,7800,42,Black,3
+ali@demo.pk,Kids Sneakers,3200,32,Red,4
+ali@demo.pk,Socks Pack,600,Pack of 3,,25
+hina@demo.pk,Chocolate Cake,2800,2 lb,,5
+hina@demo.pk,Chocolate Cake,2800,4 lb,,2
+hina@demo.pk,Cup Cakes,1200,Pack of 6,,8
+hina@demo.pk,Cupcakes,1200,Pack of 12,,4
+hina@demo.pk,Plain Rusk,450,500 g,,20
+hina@demo.pk,Fruit Cake,1500,1 lb,,6
+hina@demo.pk,Birthday Cake,4500,3 lb,,3
+hina@demo.pk,Cookies Box,900,,,10

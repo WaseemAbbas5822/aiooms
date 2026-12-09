@@ -32,8 +32,16 @@ export async function registerVendor(data: {
     body: JSON.stringify(data),
   });
   const body = await res.json();
-  if (!res.ok) throw new Error(body.detail || "Registration failed");
+  if (!res.ok) throw new Error(detailText(body.detail, "Registration failed"));
+  localStorage.setItem("token", body.access_token); // signed in straight away, no second log-in
   return body;
+}
+
+// FastAPI sends a string for our own errors but a list of {msg} objects for validation errors.
+function detailText(detail: unknown, fallback: string): string {
+  if (typeof detail === "string") return detail;
+  if (Array.isArray(detail) && detail[0]?.msg) return detail.map((d) => d.msg).join(". ");
+  return fallback;
 }
 
 export async function loginVendor(email: string, password: string) {
@@ -46,7 +54,7 @@ export async function loginVendor(email: string, password: string) {
     body: form,
   });
   const body = await res.json();
-  if (!res.ok) throw new Error(body.detail || "Login failed");
+  if (!res.ok) throw new Error(detailText(body.detail, "Login failed"));
   localStorage.setItem("token", body.access_token);
   return body;
 }
@@ -144,9 +152,11 @@ export const setTracking = (id: number, courier: string, tracking_number: string
 export const updateProfile = (name: string, shop_name: string) =>
   authFetch("/auth/me", { method: "PATCH", body: JSON.stringify({ name, shop_name }) });
 export const changePassword = (current: string, newPassword: string) =>
-  authFetch("/auth/password", { method: "POST", body: JSON.stringify({ current, new: newPassword }) });
+  authFetch("/auth/password", { method: "POST", body: JSON.stringify({ current, new: newPassword }) })
+    // the old token stops working after a password change, so keep the new one
+    .then((b) => { localStorage.setItem("token", b.access_token); return b; });
 
-export async function importProducts(file: File): Promise<{ imported: number }> {
+export async function importProducts(file: File): Promise<{ imported: number; warnings: string[] }> {
   const form = new FormData();
   form.set("file", file);
   const res = await apiFetch(`${API_URL}/products/import`, {

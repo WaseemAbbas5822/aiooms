@@ -1,0 +1,54 @@
+shop_email,customer_name,channel,product_title,text,order_qty,order_status
+rehan@demo.pk,Ali Khan,facebook,Brake Pads,Front brake pads for Corolla 2015 available?,1,Confirmed
+rehan@demo.pk,Ali Khan,instagram,Engine Oil 4L,Engine oil ka price kya hai?,2,Pending
+rehan@demo.pk,Bilal,facebook,Seat Covers,Beige seat covers available?,1,Delivered
+rehan@demo.pk,Usman,shop,Air Filter,Do you deliver to Lahore?,,
+rehan@demo.pk,Kamran,instagram,Wiper Blades,22 inch wipers chahiye,2,Cancelled
+rehan@demo.pk,Fahad,facebook,Car Shampoo,Is it safe for matte paint?,,
+rehan.ali@demo.pk,Ali Khan,facebook,Dash Cam,Dash cam with night vision?,1,Dispatched
+rehan.ali@demo.pk,Zain,instagram,Car Perfume,Lemon perfume 3 pieces,3,Pending
+rehan.ali@demo.pk,Hamza,shop,Spark Plugs,Spark plugs for Mehran?,1,Confirmed
+rehan.ali@demo.pk,Bilal,facebook,Floor Mats,Black mats for Cultus,,
+rehan.ali@demo.pk,Saad,instagram,Tyre Inflator,Inflator warranty?,1,Delivered
+rehan.ali@demo.pk,Usman,facebook,,Shop timing kya hai?,,
+sara@demo.pk,Ayesha Khan,instagram,Lawn Suit,Medium blue available?,1,Confirmed
+sara@demo.pk,Ayesha,facebook,Lawn Suit,Large size hai?,1,Pending
+sara@demo.pk,Ayesha Khan,facebook,Silk Shawl,Grey shawl price?,2,Delivered
+sara@demo.pk,Fatima,shop,Cotton Kurta,Kurta in white L?,1,Dispatched
+sara@demo.pk,Maryam,instagram,Chiffon Dupatta,Pink dupatta COD?,,
+sara@demo.pk,Zara,facebook,Embroidered Suit,Maroon suit medium,1,Returned
+sara@demo.pk,Hira,instagram,Khussa,Size 7 gold khussa,1,Pending
+sara@demo.pk,Sana,shop,,Do you have new arrivals?,,
+sara.malik@demo.pk,Ayesha Khan,instagram,Lawn Suit,Green lawn suit medium?,1,Pending
+sara.malik@demo.pk,Mehwish,facebook,Printed Scarf,Red scarf 2 pieces,2,Confirmed
+sara.malik@demo.pk,Rabia,shop,Kids Frock,Frock for 3 year old,1,Delivered
+sara.malik@demo.pk,Fatima,instagram,Handbag,Tan handbag price?,,
+sara.malik@demo.pk,Noor,facebook,Cotton Kurta,Black kurta M,1,Cancelled
+sara.malik@demo.pk,Iqra,instagram,,Delivery charges to Karachi?,,
+naseem@demo.pk,Ahmed,facebook,Basmati Rice 5kg,2 bags rice chahiye,2,Confirmed
+naseem@demo.pk,Ahmed Raza,shop,Cooking Oil 5L,Oil 5 litre available?,1,Pending
+naseem@demo.pk,Tariq,instagram,Tea 950g,Tea ka rate?,3,Delivered
+naseem@demo.pk,Asif,facebook,Sugar 1kg,10 kg sugar,10,Dispatched
+naseem@demo.pk,Nadia,shop,Dates 1kg,Ajwa dates hain?,,
+naseem@demo.pk,Imran,facebook,Flour 10kg,Atta delivery today?,1,Pending
+naseem@demo.pk,Ahmed,instagram,,Home delivery free hai?,,
+naseem.a@demo.pk,Ahmed,facebook,Basmati Rice 5kg,Rice price?,1,Pending
+naseem.a@demo.pk,Shazia,shop,Honey 500g,Pure honey?,1,Delivered
+naseem.a@demo.pk,Waqas,instagram,Green Tea,Green tea 2 boxes,2,Confirmed
+naseem.a@demo.pk,Tariq,facebook,Ketchup,Ketchup available?,,
+naseem.a@demo.pk,Saima,shop,Biscuits Pack,4 packs biscuits,4,Cancelled
+naseem.a@demo.pk,Junaid,instagram,Daal Chana 1kg,Daal chana 5 kg,5,Pending
+ali@demo.pk,Ali,facebook,Running Shoes,Size 42 black?,1,Confirmed
+ali@demo.pk,Ali,instagram,Peshawari Chappal,Chappal size 10,1,Pending
+ali@demo.pk,Hassan,shop,Formal Shoes,Formal shoes 42 black,1,Delivered
+ali@demo.pk,Omer,facebook,Slippers,Blue slippers 9,2,Dispatched
+ali@demo.pk,Danish,instagram,Kids Sneakers,Red sneakers size 32,1,Returned
+ali@demo.pk,Rizwan,facebook,Socks Pack,Socks pack 2,2,Pending
+ali@demo.pk,Hassan,instagram,,Exchange policy?,,
+hina@demo.pk,Mahnoor,instagram,Chocolate Cake,2 lb cake for tomorrow,1,Confirmed
+hina@demo.pk,Mahnoor,facebook,Cup Cakes,6 cupcakes,1,Pending
+hina@demo.pk,Areeba,shop,Birthday Cake,Birthday cake with name?,1,Dispatched
+hina@demo.pk,Kinza,instagram,Plain Rusk,Rusk 2 packs,2,Delivered
+hina@demo.pk,Laiba,facebook,Fruit Cake,Fruit cake fresh?,,
+hina@demo.pk,Huma,shop,Cookies Box,Cookies box gift wrap?,1,Pending
+hina@demo.pk,Areeba,facebook,,Open on Sunday?,,

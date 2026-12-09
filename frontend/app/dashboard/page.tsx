@@ -84,7 +84,7 @@ export default function DashboardPage() {
             </Link>
           </div>
         </div>
-        <div className="glass float relative min-w-[290px] px-[22px] py-5">
+        <div className="glass relative min-w-[290px] px-[22px] py-5">{/* no float: it holds buttons, which must not move */}
           <div className="text-[13px] opacity-80">Your shop link</div>
           <div className="mb-3.5 mt-1 break-all text-[21px] font-semibold">aiooms/business/{me.shop_slug}</div>
           <div className="flex flex-wrap gap-2">
@@ -92,7 +92,7 @@ export default function DashboardPage() {
               onClick={() => { navigator.clipboard.writeText(shopUrl); setCopied(true); setTimeout(() => setCopied(false), 1800); }}>
               {copied ? "Copied" : "Copy link"}
             </button>
-            <a className="btn" href={`/business/${me.shop_slug}`} target="_blank" rel="noreferrer"
+            <a className="btn" href={`/business/${me.shop_slug}`}
               style={{ height: 40, color: "#DFFCF3", boxShadow: "inset 0 0 0 1px rgba(255,255,255,.4)" }}>
               <Icon name="external" /> View shop
             </a>
