@@ -146,7 +146,7 @@ function Editor() {
               </div>
               <div className="max-w-[240px]">
                 <label className="lbl" htmlFor="p">Price (PKR)</label>
-                <input className="inp" id="p" type="number" min={0} inputMode="numeric" value={form.price}
+                <input className="inp" id="p" onFocus={(e) => { const el = e.currentTarget; setTimeout(() => el.select(), 0); }} type="number" min={0} inputMode="numeric" value={form.price}
                   onChange={(e) => setForm({ ...form, price: Number(e.target.value) })} required />
               </div>
             </section>
@@ -188,7 +188,7 @@ function Editor() {
                         <td><label className="sr" htmlFor={`co${i}`}>Colour, row {i + 1}</label><input className="inp" id={`co${i}`} placeholder="e.g. Black" value={v.colour} onChange={(e) => setVariant(i, { colour: e.target.value })} style={{ minWidth: 100 }} /></td>
                         <td>
                           <label className="sr" htmlFor={`st${i}`}>Stock, row {i + 1}</label>
-                          <input className="inp" id={`st${i}`} type="number" min={0} value={v.stock} onChange={(e) => setVariant(i, { stock: Number(e.target.value) })} style={{ width: 96 }} />
+                          <input className="inp" id={`st${i}`} type="number" min={0} onFocus={(e) => { const el = e.currentTarget; setTimeout(() => el.select(), 0); }} value={v.stock} onChange={(e) => setVariant(i, { stock: Number(e.target.value) })} style={{ width: 96 }} />
                         </td>
                         <td className="whitespace-nowrap">
                           {(Number(v.stock) || 0) <= form.low_stock_level && <span className="chip mr-2" style={{ background: "#F44D78" }}>Running low</span>}
@@ -216,7 +216,7 @@ function Editor() {
               <h2 className="h2">Stock alert</h2>
               <div>
                 <label className="lbl" htmlFor="th">Warn me at or below</label>
-                <input className="inp" id="th" type="number" min={0} style={{ width: 96 }} value={form.low_stock_level}
+                <input className="inp" id="th" onFocus={(e) => { const el = e.currentTarget; setTimeout(() => el.select(), 0); }} type="number" min={0} style={{ width: 96 }} value={form.low_stock_level}
                   onChange={(e) => setForm({ ...form, low_stock_level: Number(e.target.value) })} />
                 <div className="mut mt-1.5 text-[13px]">pieces, for any single variant</div>
               </div>
