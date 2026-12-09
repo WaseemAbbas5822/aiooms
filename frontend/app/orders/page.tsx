@@ -2,17 +2,17 @@
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Shell from "@/components/Shell";
-import { Order, getDashboardSummary, listOrders, setOrderStatus, setTracking } from "@/lib/api";
+import { Order, listOrders, setOrderStatus, setTracking } from "@/lib/api";
 import { printSlip } from "@/lib/slip";
 import { money, statusBg } from "@/lib/ui";
 
 const STATUSES = ["Pending", "Confirmed", "Dispatched", "Delivered", "Returned", "Cancelled"];
+const OPEN = ["Pending", "Confirmed", "Dispatched"];
 const channelName: Record<string, string> = { instagram: "Instagram", facebook: "Facebook", shop: "Shop page" };
 
 export default function OrdersPage() {
   const router = useRouter();
   const [orders, setOrders] = useState<Order[] | null>(null);
-  const [cashToCollect, setCashToCollect] = useState<number | null>(null);
   const [filter, setFilter] = useState("All");
   const [error, setError] = useState("");
 
@@ -22,15 +22,7 @@ export default function OrdersPage() {
     else setError(m);
   }, [router]);
 
-  const load = useCallback(() => Promise.all([
-    listOrders().then(setOrders).catch(fail),
-    getDashboardSummary()
-      .then(summary => setCashToCollect(summary.daily.cod_to_collect))
-      .catch((err: unknown) => {
-        setCashToCollect(null);
-        fail(err);
-      }),
-  ]), [fail]);
+  const load = useCallback(() => listOrders().then(setOrders).catch(fail), [fail]);
 
   useEffect(() => {
     if (!localStorage.getItem("token")) {
@@ -43,6 +35,7 @@ export default function OrdersPage() {
   const act = (fn: () => Promise<unknown>) => { setError(""); fn().then(load).catch(fail); };
   const all = orders ?? [];
   const shown = all.filter((o) => filter === "All" || o.status === filter);
+  const cod = all.filter((o) => OPEN.includes(o.status)).reduce((n, o) => n + o.total, 0);
   const chip = (on: boolean) => ({ height: 36, padding: "0 14px", fontSize: 14, cursor: "pointer", border: on ? 0 : "1px solid #6B7B81", background: on ? "#4D67A5" : "#fff", color: on ? "#fff" : "#021F28" });
 
   return (
@@ -54,7 +47,7 @@ export default function OrdersPage() {
         </div>
         <div className="card !px-5 !py-3" style={{ background: "#DFFCF3" }}>
           <span className="mut text-[13px]">Cash on delivery to collect</span>
-          <div className="text-2xl font-bold">{cashToCollect === null ? "—" : money(cashToCollect)}</div>
+          <div className="text-2xl font-bold">{money(cod)}</div>
         </div>
       </header>
 
@@ -94,3 +87,39 @@ export default function OrdersPage() {
                       <td className="whitespace-nowrap">{money(o.total)}</td>
                       <td className="whitespace-nowrap">{channelName[o.channel] ?? "-"}</td>
                       <td><span className="chip" style={{ background: statusBg[o.status] ?? "#E3EAEC", border: o.status === "Delivered" ? "1px solid #6B7B81" : undefined }}>{o.status}</span></td>
+                      <td style={{ minWidth: 170 }}>
+                        {o.next_statuses.length === 0 ? (
+                          <span className="mut">{o.status === "Delivered" ? "Complete" : o.status === "Cancelled" || o.status === "Returned" ? "Stock restored" : ""}</span>
+                        ) : (
+                          <>
+                            <label className="sr" htmlFor={`s${o.id}`}>Status of order {o.id}</label>
+                            <select className="inp" id={`s${o.id}`} style={{ height: 36, width: 150 }} value={o.status}
+                              onChange={(e) => act(() => setOrderStatus(o.id, e.target.value))}>
+                              {[o.status, ...o.next_statuses].map((s) => <option key={s}>{s}</option>)}
+                            </select>
+                          </>
+                        )}
+                        {tracked && (
+                          <div className="mt-2 flex gap-2">
+                            <label className="sr" htmlFor={`c${o.id}`}>Courier for order {o.id}</label>
+                            <input className="inp" id={`c${o.id}`} placeholder="Courier" defaultValue={o.courier} style={{ height: 36, width: 72 }}
+                              onBlur={(e) => e.target.value !== o.courier && act(() => setTracking(o.id, e.target.value, o.tracking_number))} />
+                            <label className="sr" htmlFor={`t${o.id}`}>Tracking number for order {o.id}</label>
+                            <input className="inp" id={`t${o.id}`} placeholder="Tracking no." defaultValue={o.tracking_number} style={{ height: 36, width: 100 }}
+                              onBlur={(e) => e.target.value !== o.tracking_number && act(() => setTracking(o.id, o.courier, e.target.value))} />
+                          </div>
+                        )}
+                      </td>
+                      <td><button type="button" className="btn s whitespace-nowrap" style={{ height: 36 }} onClick={() => printSlip(o)}>Print slip</button></td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+      <p className="mut m-0 text-[13px]">Stock drops when an order is created and comes back if it is cancelled or returned.</p>
+    </Shell>
+  );
+}
