@@ -149,8 +149,10 @@ export const setOrderStatus = (id: number, status: string) =>
 
 export const setTracking = (id: number, courier: string, tracking_number: string) =>
   authFetch(`/orders/${id}/tracking`, { method: "PATCH", body: JSON.stringify({ courier, tracking_number }) });
-export const updateProfile = (name: string, shop_name: string) =>
-  authFetch("/auth/me", { method: "PATCH", body: JSON.stringify({ name, shop_name }) });
+export const updateProfile = (name: string, shop_name: string, shop_slug?: string) =>
+  authFetch("/auth/me", { method: "PATCH", body: JSON.stringify({ name, shop_name, shop_slug }) });
+export const deleteThread = (channel: string, thread: string) =>
+  authFetch("/messages/delete-thread", { method: "POST", body: JSON.stringify({ channel, thread }) });
 export const changePassword = (current: string, newPassword: string) =>
   authFetch("/auth/password", { method: "POST", body: JSON.stringify({ current, new: newPassword }) })
     // the old token stops working after a password change, so keep the new one
@@ -236,6 +238,7 @@ export type AdminVendor = {
   shop_name: string;
   shop_slug: string;
   is_active: boolean;
+  is_approved: boolean;
   joined: string | null;
   products: number;
   orders: number;
@@ -249,3 +252,7 @@ export const listAdminVendors = (search = ""): Promise<AdminVendor[]> =>
   authFetch(`/admin/vendors?search=${encodeURIComponent(search)}`);
 export const setVendorActive = (id: number, is_active: boolean) =>
   authFetch(`/admin/vendors/${id}/active`, { method: "PATCH", body: JSON.stringify({ is_active }) });
+export const setVendorApproved = (id: number, is_approved: boolean) =>
+  authFetch(`/admin/vendors/${id}/approved`, { method: "PATCH", body: JSON.stringify({ is_approved }) });
+export const listVendorProducts = (id: number): Promise<Product[]> =>
+  authFetch(`/admin/vendors/${id}/products`);

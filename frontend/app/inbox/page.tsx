@@ -1,5 +1,6 @@
 "use client";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { deleteThread } from "@/lib/api";
 import { useRouter } from "next/navigation";
 import Shell from "@/components/Shell";
 import Icon from "@/components/Icon";
@@ -36,6 +37,7 @@ export default function InboxPage() {
   const [targetId, setTargetId] = useState<number | null>(null);
   const [orderDraft, setOrderDraft] = useState<OrderDraft | null>(null);
   const [showDemo, setShowDemo] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
   const [sim, setSim] = useState({ customer_name: "", channel: "facebook", text: "", product_id: 0 });
   const boxRef = useRef<HTMLDivElement>(null);
 
@@ -113,6 +115,15 @@ export default function InboxPage() {
   const total = (chosen?.product.price ?? 0) * qty;
   const tooMany = !!chosen && qty > chosen.stock;
   const edit = (p: Partial<OrderDraft>) => o && setOrderDraft({ ...o, ...p });
+
+  async function removeChat() {
+    setMenuOpen(false);
+    if (!current || !confirm(`Delete chat with ${current.name}? This cannot be undone.`)) return;
+    const [channel, ...rest] = current.key.split("|");
+    await act(() => deleteThread(channel, rest.join("|")));
+    setSelectedKey(null);
+    setMobileOpen(false);
+  }
 
   function sendReply() {
     const t = draft.trim();
@@ -223,7 +234,7 @@ export default function InboxPage() {
           ) : (
             <>
               <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[rgba(2,31,40,.14)] px-6 py-5">
-                <div className="flex items-center gap-3">
+                <div className="flex flex-1 items-center gap-3">
                   <button type="button" className="btn s md:!hidden" style={{ height: 36, padding: "0 12px" }} onClick={() => setMobileOpen(false)} aria-label="Back to chats">
                     <Icon name="back" size={18} />
                   </button>
@@ -231,6 +242,16 @@ export default function InboxPage() {
                   <div>
                     <div className="text-base font-semibold">{current.name}</div>
                     <span className="chip" style={{ height: 20, background: "#fff", border: "1px solid #6B7B81" }}>{channelName[current.channel] ?? current.channel}</span>
+                  </div>
+                  <div className="relative ml-auto">
+                    <button type="button" className="btn s" style={{ height: 36, padding: "0 10px" }} aria-label="Chat options" aria-expanded={menuOpen} onClick={() => setMenuOpen(!menuOpen)}>
+                      <span aria-hidden="true" className="text-xl leading-none">&#8942;</span>
+                    </button>
+                    {menuOpen && (
+                      <div className="absolute right-0 z-10 mt-1 min-w-[160px] rounded-lg border border-[#6B7B81] bg-white p-1 shadow-lg">
+                        <button type="button" className="block w-full rounded px-3 py-2 text-left text-sm !text-[#B3123F] hover:bg-[#FFE4EB]" onClick={removeChat}>Delete chat</button>
+                      </div>
+                    )}
                   </div>
                 </div>
                 {asking && (

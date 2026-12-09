@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+﻿from datetime import datetime, timezone
 
 from sqlalchemy import Boolean, Column, DateTime, Float, ForeignKey, Integer, String
 from sqlalchemy.orm import relationship
@@ -20,6 +20,7 @@ class Vendor(Base):
     shop_slug = Column(String, unique=True, index=True, nullable=False)
     role = Column(String, default="vendor")  # vendor or admin
     is_active = Column(Boolean, default=True)
+    is_approved = Column(Boolean, default=False)
     token_version = Column(Integer, default=0)  # raised on password change; older login tokens stop working
     created_at = Column(DateTime(timezone=True), default=utcnow)
 

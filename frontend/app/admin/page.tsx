@@ -3,7 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import Icon from "@/components/Icon";
-import { AdminOverview, AdminVendor, getAdminOverview, getMe, listAdminVendors, logout, setVendorActive } from "@/lib/api";
+import { AdminOverview, AdminVendor, Product, getAdminOverview, getMe, listAdminVendors, listVendorProducts, logout, setVendorActive, setVendorApproved } from "@/lib/api";
 import { money, statusBg } from "@/lib/ui";
 
 const channelBg: Record<string, string> = { instagram: "#0181B3", facebook: "#4D67A5", shop: "#00B5B5" };
@@ -26,6 +26,8 @@ export default function AdminPage() {
   const [vendors, setVendors] = useState<AdminVendor[]>([]);
   const [search, setSearch] = useState("");
   const [error, setError] = useState("");
+  const [open, setOpen] = useState<AdminVendor | null>(null);
+  const [items, setItems] = useState<Product[]>([]);
 
   const handleError = useCallback((err: unknown) => {
     const msg = (err as Error).message;
@@ -67,6 +69,28 @@ export default function AdminPage() {
       handleError(err);
     }
   }
+
+  async function approve(v: AdminVendor) {
+    if (!confirm(`${v.is_approved ? "Hide" : "Approve"} ${v.shop_name}?`)) return;
+    try {
+      await setVendorApproved(v.id, !v.is_approved);
+      await load(search);
+    } catch (err) {
+      handleError(err);
+    }
+  }
+
+  async function viewProducts(v: AdminVendor) {
+    if (open?.id === v.id) { setOpen(null); return; }
+    try {
+      setItems(await listVendorProducts(v.id));
+      setOpen(v);
+    } catch (err) {
+      handleError(err);
+    }
+  }
+
+  const pending = vendors.filter((v) => !v.is_approved).length;
 
   if (!ready) return <div className="app min-h-screen p-8"><p className="mut">Loading...</p></div>;
   const o = overview;
@@ -131,7 +155,7 @@ export default function AdminPage() {
         )}
 
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2 className="m-0 text-2xl font-semibold leading-[30px]">Shops and sellers ({vendors.length})</h2>
+          <div className="flex items-center gap-3"><h2 className="m-0 text-2xl font-semibold leading-[30px]">Shops and sellers ({vendors.length})</h2>{pending > 0 && <span className="chip" style={{ background: "#FFE9A8", border: "1px solid #6B7B81" }}>{pending} waiting for approval</span>}</div>
           <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); load(search); }}>
             <label className="sr" htmlFor="vs">Search shops</label>
             <input className="inp" id="vs" type="search" style={{ width: 260 }} placeholder="Search by name, email or shop" value={search} onChange={(e) => setSearch(e.target.value)} />
@@ -152,8 +176,8 @@ export default function AdminPage() {
                     <td>{v.products}</td><td>{v.orders}</td><td>{v.messages}</td>
                     <td className="whitespace-nowrap">{money(v.sales)}</td>
                     <td><span className="chip" style={{ background: v.facebook_connected ? "#00B5B5" : "#fff", border: v.facebook_connected ? undefined : "1px solid #6B7B81" }}>{v.facebook_connected ? "Connected" : "No"}</span></td>
-                    <td><span className="chip" style={{ background: v.is_active ? "#DFFCF3" : "#F44D78", border: v.is_active ? "1px solid #6B7B81" : undefined }}>{v.is_active ? "Active" : "Suspended"}</span></td>
-                    <td><button type="button" className="btn s" style={{ height: 36 }} onClick={() => toggle(v)}>{v.is_active ? "Suspend" : "Reactivate"}</button></td>
+                    <td><div className="flex flex-wrap gap-1.5"><span className="chip" style={{ background: v.is_active ? "#DFFCF3" : "#F44D78", border: v.is_active ? "1px solid #6B7B81" : undefined }}>{v.is_active ? "Active" : "Suspended"}</span>{!v.is_approved && <span className="chip" style={{ background: "#FFE9A8", border: "1px solid #6B7B81" }}>Pending</span>}</div></td>
+                    <td><div className="flex gap-1.5"><button type="button" className="btn s" style={{ height: 36 }} onClick={() => viewProducts(v)}>Products</button><button type="button" className={v.is_approved ? "btn s" : "btn p"} style={{ height: 36 }} onClick={() => approve(v)}>{v.is_approved ? "Hide" : "Approve"}</button><button type="button" className="btn s" style={{ height: 36 }} onClick={() => toggle(v)}>{v.is_active ? "Suspend" : "Reactivate"}</button></div></td>
                   </tr>
                 ))}
               </tbody>
@@ -161,6 +185,21 @@ export default function AdminPage() {
           </div>
           {vendors.length === 0 && <p className="mut p-6 text-center text-sm">No shops found.</p>}
         </section>
+        {open && (
+          <section className="card">
+            <h2 className="h2">Products of {open.shop_name} ({items.length})</h2>
+            {items.length === 0 ? <p className="mut mt-3 text-sm">No products yet.</p> : (
+              <div className="mt-3 flex flex-col gap-2">
+                {items.map((p) => (
+                  <div key={p.id} className="flex flex-wrap items-center justify-between gap-2 border-b pb-2 text-sm" style={{ borderColor: "rgba(2,31,40,.1)" }}>
+                    <span className="font-semibold">{p.title}</span>
+                    <span>{money(p.price)} · stock {p.variants.reduce((s, x) => s + x.stock, 0)}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+        )}
       </main>
     </div>
   );

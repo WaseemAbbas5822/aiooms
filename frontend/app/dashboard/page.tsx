@@ -20,7 +20,7 @@ function greeting() {
 
 export default function DashboardPage() {
   const router = useRouter();
-  const [me, setMe] = useState<{ name: string; shop_slug: string } | null>(null);
+  const [me, setMe] = useState<{ name: string; shop_slug: string; is_approved: boolean } | null>(null);
   const [data, setData] = useState<DashboardSummary | null>(null);
   const [orders, setOrders] = useState<Order[]>([]);
   const [error, setError] = useState("");
@@ -87,7 +87,8 @@ export default function DashboardPage() {
         <div className="glass relative min-w-[290px] px-[22px] py-5">{/* no float: it holds buttons, which must not move */}
           <div className="text-[13px] opacity-80">Your shop link</div>
           <div className="mb-3.5 mt-1 break-all text-[21px] font-semibold">aiooms/business/{me.shop_slug}</div>
-          <div className="flex flex-wrap gap-2">
+          {!me.is_approved && <p className="m-0 max-w-[300px] text-sm opacity-90">Your shop is waiting for approval. The link will start working once the admin approves it. You can add products meanwhile.</p>}
+          {me.is_approved && <div className="flex flex-wrap gap-2">
             <button type="button" className="btn" style={{ height: 40, background: "#DFFCF3", color: "#021F28" }}
               onClick={() => { navigator.clipboard.writeText(shopUrl); setCopied(true); setTimeout(() => setCopied(false), 1800); }}>
               {copied ? "Copied" : "Copy link"}
@@ -96,7 +97,7 @@ export default function DashboardPage() {
               style={{ height: 40, color: "#DFFCF3", boxShadow: "inset 0 0 0 1px rgba(255,255,255,.4)" }}>
               <Icon name="external" /> View shop
             </a>
-          </div>
+          </div>}
         </div>
       </section>
 
