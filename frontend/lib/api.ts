@@ -242,6 +242,8 @@ export type AdminVendor = {
   shop_slug: string;
   is_active: boolean;
   is_approved: boolean;
+  plan: string;
+  plan_request: boolean;
   joined: string | null;
   products: number;
   orders: number;
