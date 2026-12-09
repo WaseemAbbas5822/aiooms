@@ -117,14 +117,14 @@ function ShopView() {
 
   return (
     <div className="app min-h-screen">
-      <div className="mx-auto flex max-w-[1100px] flex-col gap-6 px-4 pb-10 pt-6 sm:px-8">
+      <nav className="sticky top-0 z-10 border-b border-[rgba(2,31,40,.14)] bg-[rgba(255,255,255,.88)] backdrop-blur"><div className="mx-auto flex max-w-[1100px] items-center justify-between gap-3 px-4 py-3 sm:px-8"><a href="#top" className="flex items-center gap-2.5 no-underline" style={{ color: "inherit" }}><span className="ico"><Icon name="box" size={18} /></span><span className="text-[18px] font-bold">{shop.shop_name}</span></a><div className="flex items-center gap-2"><a className="btn s" href="#products">Products</a><a className="btn s" href="#ask">Ask the seller</a></div></div></nav><div id="top" className="mx-auto flex max-w-[1100px] flex-col gap-6 px-4 pb-10 pt-8 sm:px-8">
         <header className="flex flex-col gap-2 border-b border-[rgba(2,31,40,.14)] pb-4">
-          <span className="mut text-[13px]">aiooms/business/{shop.shop_slug}</span>
+          
           <h1 className="m-0 text-[32px] font-bold leading-[38px]">{shop.shop_name}</h1>
           <p className="m-0 text-base leading-6">Browse the products and ask the seller directly. Cash on delivery.</p>
         </header>
 
-        <section aria-label="Products" className="grid gap-x-4 gap-y-5" style={{ gridTemplateColumns: "repeat(auto-fit,minmax(min(230px,100%),1fr))" }}>
+        <section id="products" aria-label="Products" className="grid gap-x-4 gap-y-5" style={{ gridTemplateColumns: "repeat(auto-fit,minmax(min(230px,100%),1fr))" }}>
           {shop.products.length === 0 && <p className="mut col-span-full m-0">No products yet. Please check back soon.</p>}
           {shop.products.map((p) => {
             const soldOut = p.variants.length === 0;
