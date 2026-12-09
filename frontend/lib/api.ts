@@ -1,4 +1,4 @@
-export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://127.0.0.1:8000";
+export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "https://aiooms-api.onrender.com";
 
 // Adds a header so ngrok (free plan) does not show its browser warning page.
 export function apiFetch(url: string, init: RequestInit = {}) {
