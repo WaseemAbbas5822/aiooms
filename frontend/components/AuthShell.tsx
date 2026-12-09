@@ -24,7 +24,7 @@ export default function AuthShell({
           <p className="m-0 mb-4 text-[13px] font-semibold tracking-[.04em] text-[#55ADEF]">FOR LOCAL ONLINE STORES AND RETAILERS</p>
           <h2 className="m-0 text-[34px] font-bold leading-[40px] tracking-tight md:text-[44px] md:leading-[48px]">One shop link. One inbox. No notebook.</h2>
           <p className="mb-0 mt-5 text-[17px] leading-[26px] text-[#A1A1A1]">
-            Share your link on Instagram, Facebook and TikTok, answer every customer in one place, and turn a chat into an order with one tap.
+            Share your link on Instagram and Facebook, answer every customer in one place, and turn a chat into an order with one tap.
           </p>
         </div>
         <div className="glass float relative max-w-[380px] px-[22px] py-5">

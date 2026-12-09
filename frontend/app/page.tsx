@@ -9,7 +9,7 @@ const bar = (label: string, pct: number, color: string, w = 84) => (
 );
 
 const steps = [
-  ["1", "Share one link", "Get aiooms/business/your-shop the moment you sign up. Put it in your Instagram, Facebook and TikTok bios and ads. No website to build."],
+  ["1", "Share one link", "Get aiooms/business/your-shop the moment you sign up. Put it in your Instagram and Facebook bios and ads. No website to build."],
   ["2", "Answer in one inbox", "Messages from your shop page, Facebook and Instagram land in one list, each linked to the product the customer asked about."],
   ["3", "Tap Add to order", "Turn a chat into an order with the customer, variant and price filled in. Stock goes down by itself and comes back if the order is cancelled."],
 ];
