@@ -85,6 +85,9 @@ async function authFetch(path: string, options: RequestInit = {}) {
 }
 
 export const getMe = () => authFetch("/auth/me");
+export const requestUpgrade = () => authFetch("/plan/request", { method: "POST" });
+export const setVendorPlan = (id: number, plan: string) =>
+  authFetch(`/admin/vendors/${id}/plan`, { method: "PATCH", body: JSON.stringify({ plan }) });
 export const listProducts = (): Promise<Product[]> => authFetch("/products");
 export const createProduct = (d: ProductInput) =>
   authFetch("/products", { method: "POST", body: JSON.stringify(d) });
