@@ -92,7 +92,8 @@ export default function InboxPage() {
 
   const waiting = threads.filter((t) => t.last.direction === "in").length;
   const shown = threads.filter((t) => (filter === "all" || t.channel === filter) && (!onlyWaiting || t.last.direction === "in"));
-  const current = threads.find((t) => t.key === selectedKey) ?? threads[0] ?? null;
+  // selectedKey "" means the vendor closed the chat; null means nothing picked yet, so show the newest
+  const current = selectedKey === "" ? null : threads.find((t) => t.key === selectedKey) ?? threads[0] ?? null;
   const incoming = current?.msgs.filter((m) => m.direction === "in") ?? [];
   const lastIncoming = incoming[incoming.length - 1];
   const target = incoming.find((m) => m.id === targetId) ?? lastIncoming;
@@ -259,6 +260,10 @@ export default function InboxPage() {
                     <div className="text-sm font-semibold">{asking.title}{askingProduct ? ` · ${money(askingProduct.price)}` : ""}</div>
                   </div>
                 )}
+                {/* desktop only: on phones the Back button already returns to the chat list */}
+                <button type="button" className="btn s max-md:!hidden" style={{ height: 36 }} onClick={() => setSelectedKey("")}>
+                  Close chat
+                </button>
               </div>
 
               {error && <p role="alert" className="m-0 bg-[#FFE4EB] px-6 py-2 text-sm">{error}</p>}

@@ -13,6 +13,7 @@ export default function SettingsPage() {
   const [me, setMe] = useState<Me | null>(null);
   const [profile, setProfile] = useState({ name: "", shop_name: "" });
   const [pw, setPw] = useState({ current: "", next: "" });
+  const [csvCautions, setCsvCautions] = useState<string[]>([]);
   const [fb, setFb] = useState({ page_id: "", token: "" });
   const [msg, setMsg] = useState<Record<string, { ok: boolean; text: string }>>({});
   const [copied, setCopied] = useState(false);
@@ -75,7 +76,7 @@ export default function SettingsPage() {
             <button type="button" className="btn s" onClick={() => { navigator.clipboard.writeText(url); setCopied(true); setTimeout(() => setCopied(false), 1800); }}>
               {copied ? "Copied" : "Copy link"}
             </button>
-            <a className="btn s" href={`/business/${me.shop_slug}`} target="_blank" rel="noreferrer"><Icon name="external" /> Preview shop</a>
+            <a className="btn s" href={`/business/${me.shop_slug}`}><Icon name="external" /> Preview shop</a>
           </div>
         </form>
 
@@ -95,8 +96,8 @@ export default function SettingsPage() {
               setFb({ page_id: "", token: "" });
           }}>
             <div><div className="font-semibold">Facebook Messenger</div><div className="mut text-[13px]">Connect your Page to receive and answer messages.</div></div>
-            <div><label className="lbl" htmlFor="fp">Page ID</label><input className="inp" id="fp" value={fb.page_id} onChange={(e) => setFb({ ...fb, page_id: e.target.value })} required /></div>
-            <div><label className="lbl" htmlFor="ft">Page access token</label><input className="inp" id="ft" type="password" autoComplete="off" value={fb.token} onChange={(e) => setFb({ ...fb, token: e.target.value })} required /></div>
+            <div><label className="lbl" htmlFor="fp">Page ID</label><input className="inp" id="fp" autoComplete="off" inputMode="numeric" pattern="[0-9]+" title="Page ID is a number, found in your Facebook Page settings" placeholder="e.g. 123456789012345" value={fb.page_id} onChange={(e) => setFb({ ...fb, page_id: e.target.value })} required /></div>
+            <div><label className="lbl" htmlFor="ft">Page access token</label><input className="inp" id="ft" type="password" autoComplete="new-password" value={fb.token} onChange={(e) => setFb({ ...fb, token: e.target.value })} required /></div>
             {note("fb")}
             <button className="btn s self-start">Connect Page</button>
           </form>
@@ -116,12 +117,23 @@ export default function SettingsPage() {
                 const f = e.target.files?.[0];
                 if (!f) return;
                 let n = 0;
-                await run("csv", "", async () => { n = (await importProducts(f)).imported; });
+                setCsvCautions([]);
+                await run("csv", "", async () => {
+                  const r = await importProducts(f);
+                  n = r.imported;
+                  setCsvCautions(r.warnings);
+                });
                 setMsg((m) => (m.csv?.ok ? { ...m, csv: { ok: true, text: `Imported ${n} product(s). See them under Products.` } } : m));
                 e.target.value = "";
               }} />
           </div>
           {note("csv")}
+          {csvCautions.length > 0 && (
+            <div role="status" className="rounded-lg bg-[#FFF4D6] p-3 text-sm">
+              <strong>Please check:</strong>
+              <ul className="m-0 mt-1 list-disc pl-5">{csvCautions.map((w) => <li key={w}>{w}</li>)}</ul>
+            </div>
+          )}
           <Link href="/products" className="text-sm font-semibold !text-[#4D67A5]">Go to Products</Link>
         </section>
 

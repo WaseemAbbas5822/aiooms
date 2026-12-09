@@ -1,4 +1,5 @@
-﻿import os
+import os
+from pathlib import Path
 
 from dotenv import load_dotenv
 from sqlalchemy import create_engine
@@ -6,7 +7,10 @@ from sqlalchemy.orm import declarative_base, sessionmaker
 
 load_dotenv()
 
-URL = os.getenv("DATABASE_URL", "sqlite:///./aiooms.db")
+# next to this file, not "./", so the data is the same whichever folder the server is started from
+DEFAULT_URL = f"sqlite:///{(Path(__file__).parent / 'aiooms.db').as_posix()}"
+URL = os.getenv("DATABASE_URL", DEFAULT_URL)
+
 # Supabase/Render give postgres:// or postgresql://; SQLAlchemy needs the driver name.
 for old in ("postgres://", "postgresql://"):
     if URL.startswith(old):
@@ -27,4 +31,3 @@ def get_db():
         yield db
     finally:
         db.close()
-

@@ -1,6 +1,7 @@
 "use client";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
 import AuthShell from "@/components/AuthShell";
 import { registerVendor } from "@/lib/api";
 
@@ -11,14 +12,16 @@ export default function RegisterPage() {
   const [form, setForm] = useState({ name: "", email: "", password: "", shop_name: "" });
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [caution, setCaution] = useState("");
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError("");
     setBusy(true);
     try {
-      await registerVendor(form);
-      router.push("/login");
+      const res = await registerVendor(form);
+      if (res.warning) return setCaution(res.warning); // let the seller read their real link before moving on
+      router.push("/dashboard");
     } catch (err) {
       setError((err as Error).message);
       setBusy(false);
@@ -54,7 +57,14 @@ export default function RegisterPage() {
           <div className="mt-0.5 break-all text-base font-semibold">aiooms/business/{slugOf(form.shop_name)}</div>
         </div>
         {error && <p role="alert" className="m-0 rounded-lg bg-[#FFE4EB] p-3 text-sm">{error}</p>}
-        <button disabled={busy} className="btn p" style={{ height: 48 }}>{busy ? "Creating..." : "Create my shop"}</button>
+        {caution ? (
+          <>
+            <p role="status" className="m-0 rounded-lg bg-[#FFF4D6] p-3 text-sm"><strong>Shop created.</strong> {caution}</p>
+            <Link href="/dashboard" className="btn p" style={{ height: 48 }}>Continue to my dashboard</Link>
+          </>
+        ) : (
+          <button disabled={busy} className="btn p" style={{ height: 48 }}>{busy ? "Creating..." : "Create my shop"}</button>
+        )}
       </form>
     </AuthShell>
   );
