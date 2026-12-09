@@ -248,6 +248,15 @@ def looks_alike(text: str) -> str:
     return re.sub(r"[^a-z0-9]", "", text.casefold()).rstrip("s")
 
 
+FREE_PRODUCT_LIMIT = 20  # shortcut: one free plan for everyone, no paid plans or payment yet
+
+
+def check_plan_limit(db: Session, vendor: models.Vendor, adding: int = 1) -> None:
+    have = db.query(models.Product).filter_by(vendor_id=vendor.id).count()
+    if have + adding > FREE_PRODUCT_LIMIT:
+        raise HTTPException(status_code=403, detail=(
+            f"The Free plan allows up to {FREE_PRODUCT_LIMIT} products (you have {have}). Upgrade to add more."))
+
 def check_product(db: Session, vendor: models.Vendor, data: "ProductIn", skip_id: Optional[int] = None) -> None:
     """Stop near-duplicates that would confuse the seller and the order form."""
     for p in db.query(models.Product).filter_by(vendor_id=vendor.id):
@@ -465,6 +474,7 @@ def create_product(
     db: Session = Depends(get_db),
 ):
     check_product(db, vendor, data)
+    check_plan_limit(db, vendor)
     p = models.Product(
         vendor_id=vendor.id,
         title=data.title,
@@ -522,6 +532,7 @@ async def import_products(
         if same_name(first) != same_name(t):
             warnings.append(f"'{t}' looks like '{first}'; they were kept as separate products. "
                             "If they are the same item, keep one and add the other's sizes to it.")
+    check_plan_limit(db, vendor, sum(1 for k in groups if k not in have))
     for key, g in groups.items():
         t = g["title"]
         if key in have:

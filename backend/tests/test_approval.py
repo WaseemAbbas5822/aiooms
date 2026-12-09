@@ -31,3 +31,17 @@ def test_vendor_cannot_approve_own_shop(client):
     r = client.patch(f"/admin/vendors/{vendor_id(client, v)}/approved", headers=v, json={"is_approved": True})
     assert r.status_code == 403
     assert client.get("/shops/vendor-shop").status_code == 404
+
+# TC-AP4
+def test_free_plan_limit_stops_the_21st_product(client):
+    h = signup(client)
+    for i in range(20):
+        r = client.post("/products", headers=h, json={"title": f"Item {i}", "price": 10,
+                        "variants": [{"size": "M", "colour": "", "stock": 1}]})
+        assert r.status_code == 201
+    r = client.post("/products", headers=h, json={"title": "Item 21", "price": 10,
+                    "variants": [{"size": "M", "colour": "", "stock": 1}]})
+    assert r.status_code == 403 and "Upgrade" in r.json()["detail"]
+    other = signup(client, "b@test.com", "Shop B")
+    assert client.post("/products", headers=other, json={"title": "Item 0", "price": 10,
+                       "variants": [{"size": "M", "colour": "", "stock": 1}]}).status_code == 201
