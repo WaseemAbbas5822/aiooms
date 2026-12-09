@@ -117,14 +117,14 @@ function ShopView() {
 
   return (
     <div className="app min-h-screen">
-      <div className="mx-auto flex max-w-[520px] flex-col gap-6 px-4 pb-10 pt-6">
+      <div className="mx-auto flex max-w-[1100px] flex-col gap-6 px-4 pb-10 pt-6 sm:px-8">
         <header className="flex flex-col gap-2 border-b border-[rgba(2,31,40,.14)] pb-4">
           <span className="mut text-[13px]">aiooms/business/{shop.shop_slug}</span>
           <h1 className="m-0 text-[32px] font-bold leading-[38px]">{shop.shop_name}</h1>
           <p className="m-0 text-base leading-6">Browse the products and ask the seller directly. Cash on delivery.</p>
         </header>
 
-        <section aria-label="Products" className="grid gap-x-4 gap-y-5" style={{ gridTemplateColumns: "repeat(auto-fit,minmax(min(150px,100%),1fr))" }}>
+        <section aria-label="Products" className="grid gap-x-4 gap-y-5" style={{ gridTemplateColumns: "repeat(auto-fit,minmax(min(230px,100%),1fr))" }}>
           {shop.products.length === 0 && <p className="mut col-span-full m-0">No products yet. Please check back soon.</p>}
           {shop.products.map((p) => {
             const soldOut = p.variants.length === 0;
@@ -152,7 +152,7 @@ function ShopView() {
           })}
         </section>
 
-        <form id="ask" onSubmit={send} className="card flex flex-col gap-3.5" style={{ background: "#DFFCF3" }}>
+        <form id="ask" onSubmit={send} className="card flex w-full max-w-[560px] flex-col gap-3.5" style={{ background: "#DFFCF3" }}>
           <div>
             <h2 className="h2">{asked ? `Ask ${shop.shop_name} about ${asked.title}` : `Ask ${shop.shop_name} a question`}</h2>
             <p className="mut mb-0 mt-0.5 text-sm">The seller replies here. Tap My chat to read the answer.</p>
