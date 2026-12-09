@@ -3,7 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import Icon from "@/components/Icon";
-import { AdminOverview, AdminVendor, Product, getAdminOverview, getMe, listAdminVendors, listVendorProducts, logout, setVendorActive, setVendorApproved } from "@/lib/api";
+import { AdminOverview, AdminVendor, Product, getAdminOverview, getMe, listAdminVendors, listVendorProducts, logout, setVendorActive, setVendorApproved, setVendorPlan } from "@/lib/api";
 import { money, statusBg } from "@/lib/ui";
 
 const channelBg: Record<string, string> = { instagram: "#0181B3", facebook: "#4D67A5", shop: "#00B5B5" };
@@ -74,6 +74,17 @@ export default function AdminPage() {
     if (!confirm(`${v.is_approved ? "Hide" : "Approve"} ${v.shop_name}?`)) return;
     try {
       await setVendorApproved(v.id, !v.is_approved);
+      await load(search);
+    } catch (err) {
+      handleError(err);
+    }
+  }
+
+  async function setPlan(v: AdminVendor) {
+    const next = v.plan === "standard" ? "free" : "standard";
+    if (!confirm(`Switch ${v.shop_name} to the ${next} plan?`)) return;
+    try {
+      await setVendorPlan(v.id, next);
       await load(search);
     } catch (err) {
       handleError(err);
@@ -176,8 +187,8 @@ export default function AdminPage() {
                     <td>{v.products}</td><td>{v.orders}</td><td>{v.messages}</td>
                     <td className="whitespace-nowrap">{money(v.sales)}</td>
                     <td><span className="chip" style={{ background: v.facebook_connected ? "#00B5B5" : "#fff", border: v.facebook_connected ? undefined : "1px solid #6B7B81" }}>{v.facebook_connected ? "Connected" : "No"}</span></td>
-                    <td><div className="flex flex-wrap gap-1.5"><span className="chip" style={{ background: v.is_active ? "#DFFCF3" : "#F44D78", border: v.is_active ? "1px solid #6B7B81" : undefined }}>{v.is_active ? "Active" : "Suspended"}</span>{!v.is_approved && <span className="chip" style={{ background: "#FFE9A8", border: "1px solid #6B7B81" }}>Pending</span>}</div></td>
-                    <td><div className="flex gap-1.5"><button type="button" className="btn s" style={{ height: 36 }} onClick={() => viewProducts(v)}>Products</button><button type="button" className={v.is_approved ? "btn s" : "btn p"} style={{ height: 36 }} onClick={() => approve(v)}>{v.is_approved ? "Hide" : "Approve"}</button><button type="button" className="btn s" style={{ height: 36 }} onClick={() => toggle(v)}>{v.is_active ? "Suspend" : "Reactivate"}</button></div></td>
+                    <td><div className="flex flex-wrap gap-1.5"><span className="chip" style={{ background: v.is_active ? "#DFFCF3" : "#F44D78", border: v.is_active ? "1px solid #6B7B81" : undefined }}>{v.is_active ? "Active" : "Suspended"}</span>{!v.is_approved && <span className="chip" style={{ background: "#FFE9A8", border: "1px solid #6B7B81" }}>Pending</span>}<span className="chip" style={{ background: v.plan === "standard" ? "#DFFCF3" : "#fff", border: "1px solid #6B7B81" }}>{v.plan === "standard" ? "Standard" : "Free"}</span>{v.plan_request && v.plan !== "standard" && <span className="chip" style={{ background: "#FFE9A8", border: "1px solid #6B7B81" }}>Upgrade requested</span>}</div></td>
+                    <td><div className="flex gap-1.5"><button type="button" className="btn s" style={{ height: 36 }} onClick={() => viewProducts(v)}>Products</button><button type="button" className={v.is_approved ? "btn s" : "btn p"} style={{ height: 36 }} onClick={() => approve(v)}>{v.is_approved ? "Hide" : "Approve"}</button><button type="button" className="btn s" style={{ height: 36 }} onClick={() => toggle(v)}>{v.is_active ? "Suspend" : "Reactivate"}</button><button type="button" className={v.plan_request && v.plan !== "standard" ? "btn p" : "btn s"} style={{ height: 36 }} onClick={() => setPlan(v)}>{v.plan === "standard" ? "Set Free" : "Activate Standard"}</button></div></td>
                   </tr>
                 ))}
               </tbody>

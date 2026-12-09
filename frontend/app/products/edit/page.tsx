@@ -74,6 +74,7 @@ function Editor() {
   const fail = (err: unknown) => {
     const m = (err as Error).message;
     if (m === "UNAUTHORIZED") router.replace("/login");
+    else if (m.includes("Free plan")) router.push("/pricing?reason=limit");
     else setError(m);
   };
 

@@ -68,7 +68,7 @@ export default function SettingsPage() {
               <span className="mut flex h-[42px] items-center whitespace-nowrap bg-[#DFFCF3] px-3 text-[15px]">aiooms/business/</span>
               <input className="h-[42px] min-w-0 flex-1 bg-white px-3 text-[15px] outline-none !border-0 !rounded-none !shadow-none" aria-label="Shop link" maxLength={60} value={slugEdit ?? me.shop_slug} onChange={(e) => setSlugEdit(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, "-"))} />
             </div>
-            <div className="mut mt-1.5 text-[13px]">Use this link in your Instagram, Facebook and TikTok bios and ads. It does not change when you rename the shop. Edit the link above to change it, but the old link will stop working.</div>
+            <div className="mut mt-1.5 text-[13px]">Use this link in your Instagram and Facebook bios and ads. It does not change when you rename the shop. Edit the link above to change it, but the old link will stop working.</div>
           </div>
           {note("shop")}
           <div className="flex flex-wrap gap-3">
