@@ -1,5 +1,6 @@
 import csv
 import io
+import math
 import os
 import re
 import secrets
@@ -34,12 +35,15 @@ def add_missing_columns():
     """create_all never alters old tables, so add columns introduced later (SQLite)."""
     new = [("messages", "chat_token", "VARCHAR"), ("orders", "address", "VARCHAR DEFAULT ''"),
            ("orders", "product_id", "INTEGER"), ("orders", "courier", "VARCHAR DEFAULT ''"),
-           ("orders", "tracking_number", "VARCHAR DEFAULT ''")]
+           ("orders", "tracking_number", "VARCHAR DEFAULT ''"), ("messages", "mid", "VARCHAR"),
+           ("vendors", "token_version", "INTEGER DEFAULT 0")]
     with engine.begin() as c:
         for table, col, ddl in new:
             have = {r[1] for r in c.exec_driver_sql(f"PRAGMA table_info({table})")}
             if col not in have:
                 c.exec_driver_sql(f"ALTER TABLE {table} ADD COLUMN {col} {ddl}")
+        # SQLite cannot add a UNIQUE column with ALTER, so the rule comes from an index
+        c.exec_driver_sql("CREATE UNIQUE INDEX IF NOT EXISTS ix_messages_mid ON messages (mid)")
         c.exec_driver_sql(
             "UPDATE orders SET product_id=(SELECT product_id FROM variants WHERE variants.id=orders.variant_id)"
             " WHERE product_id IS NULL"
@@ -167,8 +171,12 @@ class ConnectIn(BaseModel):
 
 
 # ---------- Helpers ----------
+# cost 10 is the usual bcrypt minimum; the default 12 made every login and sign-up take ~0.6 s on a normal laptop
+BCRYPT_ROUNDS = 10
+
+
 def hash_password(password: str) -> str:
-    return bcrypt.hashpw(password.encode("utf-8"), bcrypt.gensalt()).decode("utf-8")
+    return bcrypt.hashpw(password.encode("utf-8"), bcrypt.gensalt(BCRYPT_ROUNDS)).decode("utf-8")
 
 
 def verify_password(password: str, password_hash: str) -> bool:
@@ -182,9 +190,9 @@ def make_slug(text: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")
 
 
-def make_token(vendor_id: int) -> str:
+def make_token(vendor: models.Vendor) -> str:
     expires = datetime.now(timezone.utc) + timedelta(hours=TOKEN_HOURS)
-    payload = {"sub": str(vendor_id), "exp": expires}
+    payload = {"sub": str(vendor.id), "exp": expires, "ver": vendor.token_version or 0}
     return jwt.encode(payload, SECRET_KEY, algorithm=ALGORITHM)
 
 
@@ -199,6 +207,8 @@ def current_vendor(
     vendor = db.get(models.Vendor, vendor_id)
     if vendor is None:
         raise HTTPException(status_code=401, detail="Vendor not found")
+    if payload.get("ver", 0) != (vendor.token_version or 0):
+        raise HTTPException(status_code=401, detail="Password was changed, please log in again")
     if vendor.is_active is False:
         raise HTTPException(status_code=401, detail="Account suspended")
     return vendor
@@ -224,6 +234,32 @@ def product_out(p: models.Product) -> dict:
         ],
         "low_stock": any(v.stock <= p.low_stock_level for v in p.variants),
     }
+
+
+def same_name(text: str) -> str:
+    """'Lawn  Suit ' and 'lawn suit' are the same name to a customer."""
+    return " ".join(text.split()).casefold()
+
+
+def looks_alike(text: str) -> str:
+    """'Naseem Mart'/'NaseemMart' and 'Sara Collection'/'Sara Collections' read as the same to a customer."""
+    return re.sub(r"[^a-z0-9]", "", text.casefold()).rstrip("s")
+
+
+def check_product(db: Session, vendor: models.Vendor, data: "ProductIn", skip_id: Optional[int] = None) -> None:
+    """Stop near-duplicates that would confuse the seller and the order form."""
+    for p in db.query(models.Product).filter_by(vendor_id=vendor.id):
+        if p.id != skip_id and same_name(p.title) == same_name(data.title):
+            raise HTTPException(status_code=409, detail=(
+                f"You already have a product called '{p.title}'. Edit that one to add sizes or stock, "
+                "or give this one a different name."))
+    seen = set()
+    for v in data.variants:
+        key = (same_name(v.size), same_name(v.colour))
+        if key in seen:
+            raise HTTPException(status_code=400, detail=(
+                f"{v.size or '-'} / {v.colour or '-'} is listed twice. Put all its stock in one row."))
+        seen.add(key)
 
 
 def own_product(db: Session, vendor: models.Vendor, product_id: int) -> models.Product:
@@ -305,7 +341,18 @@ def register(data: RegisterIn, db: Session = Depends(get_db)):
     db.add(vendor)
     db.commit()
     db.refresh(vendor)
-    return {"id": vendor.id, "shop_slug": vendor.shop_slug}
+    # the token lets the new seller go straight to the dashboard instead of logging in again
+    out = {"id": vendor.id, "shop_slug": vendor.shop_slug, "access_token": make_token(vendor)}
+    # allowed (different sellers can share a name), but customers may mix the two shops up
+    other = next((v for v in db.query(models.Vendor).filter(models.Vendor.id != vendor.id)
+                  if v.role != "admin" and looks_alike(v.shop_name) == looks_alike(data.shop_name)), None)
+    if other:
+        out["warning"] = (f"A shop called '{other.shop_name}' already exists (/business/{other.shop_slug}). "
+                          f"Customers may mix the two up, so always share your own link: /business/{slug}.")
+    elif slug != base:
+        out["warning"] = (f"Another shop already uses a name like '{data.shop_name}', so your shop link is "
+                          f"/business/{slug}. Share this exact link with customers so they reach your shop.")
+    return out
 
 
 @app.post("/auth/login")
@@ -317,7 +364,10 @@ def login(
         raise HTTPException(status_code=401, detail="Wrong email or password")
     if vendor.is_active is False:
         raise HTTPException(status_code=403, detail="This account has been suspended")
-    return {"access_token": make_token(vendor.id), "token_type": "bearer"}
+    if not vendor.password_hash.startswith(f"$2b${BCRYPT_ROUNDS}$"):
+        vendor.password_hash = hash_password(form.password)  # older, slower hash: upgrade it once
+        db.commit()
+    return {"access_token": make_token(vendor), "token_type": "bearer"}
 
 
 @app.get("/auth/me")
@@ -353,8 +403,9 @@ def change_password(
     if not verify_password(data.current, vendor.password_hash):
         raise HTTPException(status_code=400, detail="Current password is wrong")
     vendor.password_hash = hash_password(data.new)
+    vendor.token_version = (vendor.token_version or 0) + 1  # logs out every other device
     db.commit()
-    return {"status": "changed"}
+    return {"status": "changed", "access_token": make_token(vendor)}  # keeps this device logged in
 
 
 # ---------- Routes: products and variants (Feature 2) ----------
@@ -372,6 +423,7 @@ def create_product(
     vendor: models.Vendor = Depends(current_vendor),
     db: Session = Depends(get_db),
 ):
+    check_product(db, vendor, data)
     p = models.Product(
         vendor_id=vendor.id,
         title=data.title,
@@ -397,24 +449,54 @@ async def import_products(
     raw = (await file.read(1_000_001)).decode("utf-8-sig", errors="replace")
     if len(raw) > 1_000_000:
         raise HTTPException(status_code=400, detail="CSV must be under 1 MB")
-    groups: dict = {}
+    groups: dict = {}  # same_name(title) -> product being built; rows with the same name join one product
     for r in list(csv.DictReader(io.StringIO(raw)))[:500]:
-        title = (r.get("title") or "").strip()
+        title = " ".join((r.get("title") or "").split())
         if not title:
             continue
         try:
             price, stock = float(r.get("price") or 0), int(r.get("stock") or 0)
         except ValueError:
             raise HTTPException(status_code=400, detail=f"Price and stock must be numbers (product '{title}')")
-        g = groups.setdefault(title, {"price": max(price, 0), "variants": []})
-        g["variants"].append(models.Variant(
-            size=(r.get("size") or "").strip(), colour=(r.get("colour") or "").strip(), stock=max(stock, 0)))
+        if not math.isfinite(price):
+            raise HTTPException(status_code=400, detail=f"Price must be a number (product '{title}')")
+        g = groups.setdefault(same_name(title), {"title": title, "spellings": set(), "prices": [], "variants": {}})
+        g["spellings"].add(title)
+        g["prices"].append(max(price, 0))
+        size, colour = (r.get("size") or "").strip(), (r.get("colour") or "").strip()
+        key = (same_name(size), same_name(colour))
+        if key in g["variants"]:
+            g["variants"][key].stock += max(stock, 0)
+            g.setdefault("repeats", set()).add(f"{size or '-'} / {colour or '-'}")
+        else:
+            g["variants"][key] = models.Variant(size=size, colour=colour, stock=max(stock, 0))
     if not groups:
         raise HTTPException(status_code=400, detail="No products found. Columns: title, price, size, colour, stock")
-    for title, g in groups.items():
-        db.add(models.Product(vendor_id=vendor.id, title=title, price=g["price"], variants=g["variants"]))
+
+    have = {same_name(p.title): p.title for p in db.query(models.Product).filter_by(vendor_id=vendor.id)}
+    warnings, imported = [], 0
+    alike: dict = {}  # looks_alike(name) -> first spelling seen, across the shop's products and this file
+    for t in [*have.values(), *(g["title"] for g in groups.values())]:
+        first = alike.setdefault(looks_alike(t), t)
+        if same_name(first) != same_name(t):
+            warnings.append(f"'{t}' looks like '{first}'; they were kept as separate products. "
+                            "If they are the same item, keep one and add the other's sizes to it.")
+    for key, g in groups.items():
+        t = g["title"]
+        if key in have:
+            warnings.append(f"Skipped '{t}': you already have '{have[key]}'. Edit it on the Products page to change sizes or stock.")
+            continue
+        if len(g["spellings"]) > 1:
+            others = ", ".join(f"'{s}'" for s in sorted(g["spellings"] - {t}))
+            warnings.append(f"{others} treated as '{t}' (same name, different capitals or spaces).")
+        if len(set(g["prices"])) > 1:
+            warnings.append(f"'{t}' has different prices ({', '.join(f'{p:g}' for p in dict.fromkeys(g['prices']))}); used {g['prices'][0]:g}.")
+        for v in sorted(g.get("repeats", ())):
+            warnings.append(f"'{t}' {v} is listed more than once; the stock was added together.")
+        db.add(models.Product(vendor_id=vendor.id, title=t, price=g["prices"][0], variants=list(g["variants"].values())))
+        imported += 1
     db.commit()
-    return {"imported": len(groups)}
+    return {"imported": imported, "warnings": warnings}
 
 
 @app.put("/products/{product_id}")
@@ -425,6 +507,7 @@ def update_product(
     db: Session = Depends(get_db),
 ):
     p = own_product(db, vendor, product_id)
+    check_product(db, vendor, data, skip_id=p.id)
     p.title = data.title
     p.description = data.description
     p.price = data.price
@@ -459,9 +542,15 @@ _hits: dict = {}
 
 def rate_limit(request: Request, limit: int = 10, window: int = 60):
     """shortcut: in-memory per-IP counter, resets on restart and is per process; use Redis if scaled out."""
-    ip = request.headers.get("x-forwarded-for", request.client.host if request.client else "?")
-    ip = ip.split(",")[0].strip()
+    ip = request.client.host if request.client else "?"
+    forwarded = request.headers.get("x-forwarded-for")
+    if forwarded and ip in ("127.0.0.1", "::1"):
+        # only a proxy on this machine (ngrok) is trusted, and only for the address it added last;
+        # earlier entries are written by the sender and can be faked
+        ip = forwarded.split(",")[-1].strip()
     now = time.time()
+    for k in [k for k, t in _hits.items() if now - t[-1] >= window]:
+        del _hits[k]  # forget visitors with no recent messages, so the dict cannot grow forever
     recent = [t for t in _hits.get(ip, []) if now - t < window]
     if len(recent) >= limit:
         raise HTTPException(status_code=429, detail="Too many messages. Please wait a minute.")
@@ -634,9 +723,15 @@ def create_order(
     variant = db.get(models.Variant, data.variant_id)
     if variant is None or variant.product.vendor_id != vendor.id:
         raise HTTPException(status_code=404, detail="Variant not found")
-    if variant.stock < data.quantity:
+    # check and decrease in one statement, so two orders at the same moment cannot both take the last piece
+    taken = (
+        db.query(models.Variant)
+        .filter(models.Variant.id == variant.id, models.Variant.stock >= data.quantity)
+        .update({models.Variant.stock: models.Variant.stock - data.quantity})
+    )
+    if not taken:
+        db.refresh(variant)
         raise HTTPException(status_code=400, detail=f"Only {variant.stock} in stock")
-    variant.stock -= data.quantity
     order = models.Order(
         vendor_id=vendor.id,
         message_id=msg.id,
@@ -675,11 +770,17 @@ def update_order_status(
         raise HTTPException(
             status_code=400, detail=f"A {order.status} order cannot become {data.status}"
         )
-    if data.status in ("Returned", "Cancelled") and not order.stock_restored:
-        variant = db.get(models.Variant, order.variant_id) if order.variant_id else None
-        if variant is not None:
-            variant.stock += order.quantity
-        order.stock_restored = True
+    if data.status in ("Returned", "Cancelled"):
+        # claim the restore in one statement, so two requests at once cannot restore the stock twice
+        claimed = (
+            db.query(models.Order)
+            .filter(models.Order.id == order.id, models.Order.stock_restored.is_not(True))
+            .update({models.Order.stock_restored: True})
+        )
+        if claimed and order.variant_id:
+            db.query(models.Variant).filter(models.Variant.id == order.variant_id).update(
+                {models.Variant.stock: models.Variant.stock + order.quantity}
+            )
     order.status = data.status
     db.commit()
     db.refresh(order)

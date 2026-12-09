@@ -69,9 +69,13 @@ async def receive(request: Request, db: Session = Depends(get_db)):
             continue
         for ev in entry.get("messaging", []):
             msg = ev.get("message")
-            if not msg or msg.get("is_echo"):
+            psid = (ev.get("sender") or {}).get("id")
+            if not msg or msg.get("is_echo") or not psid:
                 continue
-            psid = ev["sender"]["id"]
+            # Facebook re-sends a webhook when we answer slowly or fail; store each message once
+            mid = msg.get("mid")
+            if mid and db.query(models.Message).filter_by(mid=mid).first():
+                continue
             prev = (
                 db.query(models.Message)
                 .filter_by(
@@ -91,6 +95,7 @@ async def receive(request: Request, db: Session = Depends(get_db)):
                     channel="facebook",
                     page_id=page_id,
                     direction="in",
+                    mid=mid,
                     text=msg.get("text") or _attachment_text(msg),
                 )
             )

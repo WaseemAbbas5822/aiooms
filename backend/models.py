@@ -20,6 +20,7 @@ class Vendor(Base):
     shop_slug = Column(String, unique=True, index=True, nullable=False)
     role = Column(String, default="vendor")  # vendor or admin
     is_active = Column(Boolean, default=True)
+    token_version = Column(Integer, default=0)  # raised on password change; older login tokens stop working
     created_at = Column(DateTime(timezone=True), default=utcnow)
 
 
@@ -61,7 +62,8 @@ class Message(Base):
     direction = Column(String, default="in")  # in = customer, out = vendor
     text = Column(String, nullable=False)
     page_id = Column(String, nullable=True)  # Facebook page the message came through
-    chat_token = Column(String, nullable=True, index=True)  # random id a shop-page browser keeps, so it can read replies
+    chat_token = Column(String, nullable=True, index=True)
+    mid = Column(String, unique=True, index=True, nullable=True)  # Facebook message id, so a re-sent webhook is stored once  # random id a shop-page browser keeps, so it can read replies
     created_at = Column(DateTime(timezone=True), default=utcnow)
 
     product = relationship("Product")

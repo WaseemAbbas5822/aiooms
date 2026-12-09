@@ -41,7 +41,8 @@ export default function Shell({
 
   return (
     <div className="app flex min-h-screen flex-wrap items-stretch">
-      <nav aria-label="Main" className="side flex flex-[0_0_232px] flex-col gap-6 px-3.5 py-6 text-[#DFFCF3] max-md:m-2 max-md:flex-[1_1_100%]">
+      {/* desktop: pinned to the screen as one piece; only the page content scrolls */}
+      <nav aria-label="Main" className="side flex flex-[0_0_232px] flex-col gap-6 px-3.5 py-6 text-[#DFFCF3] max-md:m-2 max-md:flex-[1_1_100%] md:sticky md:top-3 md:h-[calc(100vh-24px)] md:self-start md:overflow-y-auto">
         <div className="px-3 text-[22px] font-bold tracking-tight">AIOOMS</div>
         <div className="glass px-3.5 py-3" style={{ borderRadius: 16 }}>
           <div className="text-[15px] font-semibold">{me?.shop_name ?? "Your shop"}</div>
@@ -63,7 +64,7 @@ export default function Shell({
         </div>
         <div className="mt-auto flex flex-col gap-1">
           {me && (
-            <a className="ni" href={`/business/${me.shop_slug}`} target="_blank" rel="noreferrer">
+            <a className="ni" href={`/business/${me.shop_slug}`}>
               <Icon name="external" />View my shop
             </a>
           )}

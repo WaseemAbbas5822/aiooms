@@ -121,7 +121,7 @@ def test_csv_import_groups_rows_into_products(client):
     h = signup(client, "a@test.com", "Shop A")
     csv_text = "title,price,size,colour,stock\nSuit,4500,M,Blue,2\nSuit,4500,L,Blue,5\nShawl,900,,Grey,3\n"
     r = client.post("/products/import", headers=h, files={"file": ("p.csv", csv_text.encode(), "text/csv")})
-    assert r.json() == {"imported": 2}
+    assert r.json() == {"imported": 2, "warnings": []}
     prods = {p["title"]: p for p in client.get("/products", headers=h).json()}
     assert len(prods["Suit"]["variants"]) == 2 and prods["Shawl"]["price"] == 900
     bad = client.post("/products/import", headers=h, files={"file": ("p.csv", b"title,price\nX,abc\n", "text/csv")})
