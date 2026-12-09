@@ -46,7 +46,8 @@ def add_missing_columns():
         )
 
 
-add_missing_columns()
+if engine.dialect.name == "sqlite":  # Postgres gets every column from create_all
+    add_missing_columns()
 
 
 def load_secret_key() -> str:
@@ -154,6 +155,7 @@ class TrackingIn(BaseModel):
 class ProfileIn(BaseModel):
     name: str = Field(min_length=1, max_length=100)
     shop_name: str = Field(min_length=1, max_length=100)
+    shop_slug: Optional[str] = Field(default=None, max_length=60)
 
 
 class PasswordIn(BaseModel):
@@ -329,6 +331,7 @@ def me(vendor: models.Vendor = Depends(current_vendor)):
         "shop_name": vendor.shop_name,
         "shop_slug": vendor.shop_slug,
         "role": vendor.role or "vendor",
+        "is_approved": bool(vendor.is_approved),
     }
 
 
@@ -339,9 +342,19 @@ def update_profile(
     db: Session = Depends(get_db),
 ):
     # the shop link (slug) stays the same so links already shared keep working
+    if data.shop_slug is not None:
+        slug = make_slug(data.shop_slug)
+        if not slug:
+            raise HTTPException(status_code=400, detail="Shop link cannot be empty")
+        taken = db.query(models.Vendor).filter(
+            models.Vendor.shop_slug == slug, models.Vendor.id != vendor.id
+        ).first()
+        if taken:
+            raise HTTPException(status_code=400, detail="This link is already taken")
+        vendor.shop_slug = slug
     vendor.name, vendor.shop_name = data.name, data.shop_name
     db.commit()
-    return {"name": vendor.name, "shop_name": vendor.shop_name}
+    return {"name": vendor.name, "shop_name": vendor.shop_name, "shop_slug": vendor.shop_slug}
 
 
 @app.post("/auth/password")
@@ -355,6 +368,34 @@ def change_password(
     vendor.password_hash = hash_password(data.new)
     db.commit()
     return {"status": "changed"}
+
+
+class ThreadDeleteIn(BaseModel):
+    channel: str
+    thread: str
+
+
+@app.post("/messages/delete-thread")
+def delete_thread(
+    data: ThreadDeleteIn,
+    vendor: models.Vendor = Depends(current_vendor),
+    db: Session = Depends(get_db),
+):
+    """Delete one customer chat. Orders made from it are kept (their message link is cleared)."""
+    rows = [
+        m
+        for m in db.query(models.Message).filter_by(vendor_id=vendor.id, channel=data.channel).all()
+        if (m.chat_token or m.customer_contact or m.customer_name) == data.thread
+    ]
+    ids = [m.id for m in rows]
+    if ids:
+        db.query(models.Order).filter(models.Order.message_id.in_(ids)).update(
+            {"message_id": None}, synchronize_session=False
+        )
+    for m in rows:
+        db.delete(m)
+    db.commit()
+    return {"deleted": len(rows)}
 
 
 # ---------- Routes: products and variants (Feature 2) ----------
@@ -470,7 +511,7 @@ def rate_limit(request: Request, limit: int = 10, window: int = 60):
 @app.get("/shops/{slug}")
 def public_shop(slug: str, db: Session = Depends(get_db)):
     vendor = db.query(models.Vendor).filter_by(shop_slug=slug).first()
-    if vendor is None or vendor.is_active is False:
+    if vendor is None or vendor.is_active is False or not vendor.is_approved:
         raise HTTPException(status_code=404, detail="Shop not found")
     products = db.query(models.Product).filter_by(vendor_id=vendor.id).all()
     return {
@@ -503,7 +544,7 @@ def customer_message(
 ):
     rate_limit(request)
     vendor = db.query(models.Vendor).filter_by(shop_slug=slug).first()
-    if vendor is None or vendor.is_active is False:
+    if vendor is None or vendor.is_active is False or not vendor.is_approved:
         raise HTTPException(status_code=404, detail="Shop not found")
     if data.product_id is not None:
         product = db.get(models.Product, data.product_id)
@@ -528,7 +569,7 @@ def customer_message(
 def customer_chat(slug: str, token: str, db: Session = Depends(get_db)):
     """A shop customer reads their own conversation; the random token is the only key."""
     vendor = db.query(models.Vendor).filter_by(shop_slug=slug).first()
-    if vendor is None or vendor.is_active is False or len(token) < 16:
+    if vendor is None or vendor.is_active is False or not vendor.is_approved or len(token) < 16:
         raise HTTPException(status_code=404, detail="Shop not found")
     rows = (
         db.query(models.Message)
@@ -728,6 +769,37 @@ def admin_vendors(
     db: Session = Depends(get_db),
 ):
     return admin.build_vendor_rows(db, search)
+
+
+class ApprovedIn(BaseModel):
+    is_approved: bool
+
+
+@app.patch("/admin/vendors/{vendor_id}/approved")
+def admin_set_approved(
+    vendor_id: int,
+    data: ApprovedIn,
+    admin_user: models.Vendor = Depends(current_admin),
+    db: Session = Depends(get_db),
+):
+    target = db.get(models.Vendor, vendor_id)
+    if target is None:
+        raise HTTPException(status_code=404, detail="Vendor not found")
+    target.is_approved = data.is_approved
+    db.commit()
+    return {"id": target.id, "is_approved": target.is_approved}
+
+
+@app.get("/admin/vendors/{vendor_id}/products")
+def admin_vendor_products(
+    vendor_id: int,
+    admin_user: models.Vendor = Depends(current_admin),
+    db: Session = Depends(get_db),
+):
+    if db.get(models.Vendor, vendor_id) is None:
+        raise HTTPException(status_code=404, detail="Vendor not found")
+    items = db.query(models.Product).filter_by(vendor_id=vendor_id).all()
+    return [product_out(p) for p in items]
 
 
 @app.patch("/admin/vendors/{vendor_id}/active")

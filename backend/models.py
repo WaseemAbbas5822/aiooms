@@ -20,6 +20,7 @@ class Vendor(Base):
     shop_slug = Column(String, unique=True, index=True, nullable=False)
     role = Column(String, default="vendor")  # vendor or admin
     is_active = Column(Boolean, default=True)
+    is_approved = Column(Boolean, default=False)
     created_at = Column(DateTime(timezone=True), default=utcnow)
 
 

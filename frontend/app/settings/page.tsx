@@ -45,6 +45,7 @@ export default function SettingsPage() {
       <p role="status" className="m-0 rounded-lg p-3 text-sm" style={{ background: msg[card].ok ? "#DFFCF3" : "#FFE4EB" }}>{msg[card].text}</p>
     );
 
+  const [slugEdit, setSlugEdit] = useState<string | null>(null);
   if (!me) return <Shell title="Settings"><p className="mut">Loading...</p></Shell>;
   const url = `${window.location.origin}/business/${me.shop_slug}`;
 
@@ -53,7 +54,7 @@ export default function SettingsPage() {
       <div className="grid items-start gap-6" style={{ gridTemplateColumns: "repeat(auto-fit,minmax(min(420px,100%),1fr))" }}>
         <form className="card flex flex-col gap-4" onSubmit={async (e) => {
           e.preventDefault();
-          if (await run("shop", "Saved.", () => updateProfile(profile.name, profile.shop_name))) getMe().then(setMe).catch(() => {});
+          if (await run("shop", "Saved.", () => updateProfile(profile.name, profile.shop_name, slugEdit ?? undefined))) getMe().then(setMe).catch(() => {});
         }}>
           <h2 className="h2">Shop</h2>
           <div>
@@ -64,9 +65,9 @@ export default function SettingsPage() {
             <div className="lbl">Shop link</div>
             <div className="flex items-center overflow-hidden rounded border border-[#6B7B81]">
               <span className="mut flex h-[42px] items-center whitespace-nowrap bg-[#DFFCF3] px-3 text-[15px]">aiooms/business/</span>
-              <span className="min-w-0 flex-1 truncate bg-white px-3 text-[15px] leading-[42px]">{me.shop_slug}</span>
+              <input className="h-[42px] min-w-0 flex-1 bg-white px-3 text-[15px] outline-none !border-0 !rounded-none !shadow-none" aria-label="Shop link" maxLength={60} value={slugEdit ?? me.shop_slug} onChange={(e) => setSlugEdit(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, "-"))} />
             </div>
-            <div className="mut mt-1.5 text-[13px]">Use this link in your Instagram, Facebook and TikTok bios and ads. It stays the same if you rename the shop.</div>
+            <div className="mut mt-1.5 text-[13px]">Use this link in your Instagram, Facebook and TikTok bios and ads. It does not change when you rename the shop. Edit the link above to change it, but the old link will stop working.</div>
           </div>
           {note("shop")}
           <div className="flex flex-wrap gap-3">
